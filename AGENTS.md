@@ -14,12 +14,14 @@ Targets Firefox and Chrome. Minimal build step. No UI frameworks. Vitest for uni
 | `docs/tasks.md` | Task list with status tracking. Update status when starting/finishing work. |
 | `src/manifest.firefox.json` | Firefox MV3 manifest (background scripts). |
 | `src/manifest.chrome.json` | Chrome MV3 manifest (service worker). |
-| `src/core.js` | Pure functions: all tab operation logic. No browser API calls. |
-| `src/background.js` | Wiring: calls browser APIs, delegates to core.js, handles messages/menus/commands. |
+| `src/core.js` | Pure functions: bulk tab operation logic (re-exports `duplicate-core.js`). No browser API calls. |
+| `src/duplicate-core.js` | Pure functions: duplicate-tab prevention & Ask first rules (R14). |
+| `src/utils.js` | Shared browser-independent helpers and constants (`serial`, `errorText`, `isWebUrl`, `mapLimit`, `withTimeout`). |
+| `src/background.js` | Wiring: calls browser APIs, delegates to core/service modules, handles messages/menus/commands. |
 | `src/popup.html/js/css` | Toolbar popup UI. Sends messages to background.js. |
 | `src/options.html/js/css` | Settings page. Sends messages to background.js. |
 | `test/core.test.js` | Vitest unit tests for core.js. |
-| `test/mocks/browser.js` | Manual browser API mock with `vi.fn()` stubs. |
+| `test/mocks/dom.js` | Shared lightweight HTML/DOM test fixture (forbids `innerHTML`). |
 | `scripts/build.js` | Assembles `dist/firefox/` and `dist/chrome/` from `src/`. |
 
 ## Working Conventions

@@ -3,8 +3,9 @@
 // here so captions, previews and execution share one implementation, with the
 // clock and policy passed in explicitly.
 
-export const HOUR_MS = 60 * 60 * 1000;
-export const DAY_MS = 24 * HOUR_MS;
+import { DAY_MS, HOUR_MS, isWebUrl } from './utils.js';
+
+export { DAY_MS, HOUR_MS, isWebUrl };
 export const DEFAULT_THRESHOLD_MS = 7 * DAY_MS;
 
 export const MAX_TRACKED_TABS = 10_000;  // per privacy context
@@ -103,11 +104,6 @@ export function nextLocalHour(now) {
  */
 export function isPlausibleRun(at, now) {
   return isTime(at) && at <= nextLocalHour(now) && isWholeLocalHour(at);
-}
-
-/** Only ordinary web pages are automatic candidates. */
-export function isWebUrl(url) {
-  return typeof url === 'string' && /^https?:\/\//i.test(url);
 }
 
 /** Compact 53-bit string hash (cyrb53), so previews need not store URLs. */

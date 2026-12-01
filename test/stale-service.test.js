@@ -528,7 +528,7 @@ describe('age tracking', () => {
 
 describe('Chromium native-rollback journal', () => {
   it('corrects a rolled-back native value across a fresh session, keeping a reactivated tab', async () => {
-    const { world, svc, front, others } = await setup({ browser: 'chromium', background: 2 });
+    const { world, front, others } = await setup({ browser: 'chromium', background: 2 });
     const [X, Y] = others;
     world.now = NOW;
     world.activate(X);     // reactivate X: native -> NOW; journal records [NOW-2WEEK, NOW]
@@ -548,7 +548,7 @@ describe('Chromium native-rollback journal', () => {
   });
 
   it('a colliding anchor is clamped younger and kept — the safe direction', async () => {
-    const { world, svc, front, others } = await setup({ browser: 'chromium', background: 2 });
+    const { world, front, others } = await setup({ browser: 'chromium', background: 2 });
     const [X] = others;    // X and Y both have native NOW-2WEEK from setup
     world.now = NOW;
     world.activate(X);
@@ -564,7 +564,7 @@ describe('Chromium native-rollback journal', () => {
   });
 
   it('a near-equal restored value within drift is still corrected younger', async () => {
-    const { world, svc, front, others } = await setup({ browser: 'chromium', background: 1 });
+    const { world, front, others } = await setup({ browser: 'chromium', background: 1 });
     const [X] = others;
     world.now = NOW;
     world.activate(X);
@@ -652,7 +652,7 @@ describe('the durable journal lands before the session anchor it protects', () =
   });
 
   it('does not advance the session anchor while the journal write is still in flight', async () => {
-    const { world, worker, front, others } = await setup({ browser: 'chromium', background: 2 });
+    const { world, worker, others } = await setup({ browser: 'chromium', background: 2 });
     const [X] = others;
     const realSet = worker.api.storage.local.set.getMockImplementation();
     const gate = deferred();
@@ -1244,7 +1244,7 @@ describe('editors in private windows', () => {
 
 describe('Chromium activation order', () => {
   it('applies tab switches in event order when a window lookup is slow', async () => {
-    const { world, worker, svc, front, others: [a, b] } = await setup({ browser: 'chromium', background: 2 });
+    const { world, worker, svc, front, others: [a] } = await setup({ browser: 'chromium', background: 2 });
     await svc.saveSettings({ staleThresholdMs: HOUR_MS, autoCloseStaleEnabled: true }, { windowId: 1, staleOnly: true });
     world.now = NOW + WEEK;
     const gate = deferred();

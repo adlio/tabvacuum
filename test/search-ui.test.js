@@ -2177,4 +2177,81 @@ describe('host handoff review fixes (0.5.2)', () => {
     await settle();
     expect(kept.$('message').textContent).toBe('Closed 1 of 3 tabs. Skipped 1: Current (changed while closing).');
   });
+
+  it('stops polling and cleans up timers on pagehide', async () => {
+    const ui = await ready({ withTabsApi: false });
+    const before = commands(ui.sendMessage).filter(msg => msg.command === 'getSearchContext').length;
+    ui.window.dispatch('pagehide');
+    vi.advanceTimersByTime(5000);
+    await settle();
+    expect(commands(ui.sendMessage).filter(msg => msg.command === 'getSearchContext')).toHaveLength(before);
+  });
+});
+
+describe('persistent Search filter (T58) and tab group badges', () => {
+  it('renders a group badge for grouped tabs', async () => {
+    const ui = await ready({
+      initial: context({
+        tabs: [
+          { id: 1, windowId: 10, title: 'Docs', url: 'https://docs.example/', lastAccessed: 10, groupId: 4, groupTitle: 'Work', groupColor: 'blue' },
+          { id: 2, windowId: 10, title: 'News', url: 'https://news.example/', lastAccessed: 20 },
+        ],
+      }),
+    });
+    const docsRow = ui.rows().find(r => r.textContent.includes('Docs'));
+    expect(docsRow.textContent).toContain('Work');
+    const newsRow = ui.rows().find(r => r.textContent.includes('News'));
+    expect(newsRow.textContent).not.toContain('Work');
+  });
+
+  it('pins, updates, restores on reopen, and clears a session filter', async () => {
+    let storedFilter = null;
+    const ui = await ready();
+    const base = ui.sendMessage.getMockImplementation();
+    ui.sendMessage.mockImplementation(async msg => {
+      if (msg.command === 'setSearchFilter') {
+        storedFilter = msg.filter ? { query: msg.filter.query, sources: msg.filter.sources } : null;
+        return { ok: true, pinnedFilter: storedFilter };
+      }
+      return base(msg);
+    });
+
+    // Hidden on empty query with no pinned filter.
+    expect(ui.$('pin-filter').hidden).toBe(true);
+    expect(ui.$('filter-banner').hidden).toBe(true);
+
+    // Typing reveals Pin filter; clicking pins the current query & sources.
+    ui.type('roadmap');
+    expect(ui.$('pin-filter').hidden).toBe(false);
+    expect(ui.$('pin-filter').textContent).toBe('Pin filter');
+    ui.$('pin-filter').dispatch('click');
+    await settle();
+    expect(storedFilter).toEqual({ query: 'roadmap', sources: { tabs: true, bookmarks: false, history: false, content: false } });
+    expect(ui.$('pin-filter').getAttribute('aria-pressed')).toBe('true');
+    expect(ui.$('pin-filter').textContent).toBe('Pinned');
+    expect(ui.$('filter-banner').hidden).toBe(false);
+    expect(ui.$('filter-banner-text').textContent).toBe('Pinned filter: roadmap');
+
+    // Reopening Search with the pinned filter in context restores query and results.
+    const reopened = await ready({ initial: { ...context(), pinnedFilter: storedFilter } });
+    const reopenedBase = reopened.sendMessage.getMockImplementation();
+    reopened.sendMessage.mockImplementation(async msg => {
+      if (msg.command === 'setSearchFilter') {
+        storedFilter = msg.filter;
+        return { ok: true, pinnedFilter: storedFilter };
+      }
+      return reopenedBase(msg);
+    });
+    expect(reopened.$('query').value).toBe('roadmap');
+    expect(reopened.$('filter-banner').hidden).toBe(false);
+    expect(ids(reopened)).toEqual([3]);
+
+    // Clearing restores empty query and recent tabs.
+    reopened.$('clear-filter').dispatch('click');
+    await settle();
+    expect(storedFilter).toBeNull();
+    expect(reopened.$('query').value).toBe('');
+    expect(reopened.$('filter-banner').hidden).toBe(true);
+    expect(ids(reopened)).toEqual([2, 3, 1]);
+  });
 });

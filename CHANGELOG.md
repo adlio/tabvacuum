@@ -10,6 +10,52 @@ and the auto-generated GitHub release notes for each tag.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-01
+
+### Added
+- **Toolbar menu Settings button & live cleanup counts:** Added a Settings button
+  in the popup header and live non-zero count badges on **Close duplicates** and
+  **Close blank tabs**, scoped to the current privacy mode.
+- **Tab group awareness:** **Sort tabs** now keeps tab groups contiguous while
+  sorting within each group, **Merge all windows** recreates source tab groups in
+  the target window (preserving titles and colors where exposed), and **Search**
+  shows group badges and matches group names—with no new permissions.
+- **Persistent session filter in Search (T58):** Type a query and click **Pin
+  filter** to keep that query and source selection active across Search reopenings
+  for the current browser session (isolated per normal/private context, never
+  stored on disk), with an active banner and one-click **Clear filter**.
+- **Test coverage & JS linting:** Added ESLint and `@vitest/coverage-v8`
+  (`npm run test:coverage`) with CI coverage thresholds.
+
+### Changed
+- **Domain-normalized URL sorting:** Sorting by URL now ignores `http://` vs
+  `https://`, host capitalization, and a leading `www.` so tabs from the same
+  site sort together.
+- **Settings light/dark styling:** Migrated Settings onto the shared light/dark
+  theme tokens (`ui-theme.css`), improving dark-mode error contrast.
+
+### Fixed
+- **History-based sorting (`visitCount` / `frecency`):** Now queries a bounded
+  365-day lookback window with exact URL matching, URL deduplication, skipping
+  pinned/non-web tabs, concurrency limiting, and a total wall-time budget instead
+  of defaulting to the browser's 24-hour history window.
+- **Duplicate-tab prevention (Ask first):** Closing an open copy after a Chrome
+  service-worker restart now reloads session state and still restores the orphaned
+  prompt tab.
+- **Privacy & window isolation:** **Close duplicates** and **Close blank tabs**
+  keep normal and private windows separate (and **Close duplicates** keeps
+  Firefox containers separate); **Merge all windows** only merges ordinary windows
+  in the focused privacy mode.
+- **Context menu updates:** Clears existing menu items via `removeAll()` before
+  recreating them on install/update to avoid duplicate-ID errors.
+- **Settings error feedback & Escape:** Surfaces `loadSettings` and
+  `saveSettings` errors instead of reporting "Settings saved", cancels pending
+  debounced saves on `pagehide`, and discards uncommitted stale-threshold edits on
+  Escape.
+- **Background message replies & Search polling teardown:** Safely guards all
+  async `sendResponse` callbacks against closed callers, and stops Search's
+  polling timers/tab listeners on handoff retirement and `pagehide`.
+
 ## [0.10.1] - 2026-11-27
 
 ### Changed
@@ -227,7 +273,8 @@ and the auto-generated GitHub release notes for each tag.
   sort-tabs actions; frecency sort; ES-module background script; and the
   packaging scripts for Firefox and Chrome builds.
 
-[Unreleased]: https://github.com/adlio/tabvacuum/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/adlio/tabvacuum/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/adlio/tabvacuum/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/adlio/tabvacuum/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/adlio/tabvacuum/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/adlio/tabvacuum/compare/v0.8.0...v0.9.0

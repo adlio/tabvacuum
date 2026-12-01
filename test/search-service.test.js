@@ -167,6 +167,7 @@ describe('closing selected search results', () => {
     ['not an array', 1], ['a string', '1'], ['null', null], ['an object', { 0: 1, length: 1 }], ['empty', []],
     ['too many', Array.from({ length: 10_001 }, (_, i) => i)], ['duplicates', [4, 5, 4]],
     ['negative', [4, -1]], ['fractional', [4, 1.5]], ['a numeric string', [4, '5']], ['NaN', [NaN]],
+    // eslint-disable-next-line no-sparse-arrays
     ['unsafe', [2 ** 53]], ['Infinity', [Infinity]], ['sparse', [4, , 5]], ['nested', [[4]]], ['null item', [null]],
   ])('rejects %s before touching any tab', async (_label, ids) => {
     const { api, service } = closing();
@@ -621,5 +622,51 @@ describe('bookmark index after a revoke and a new grant (R15)', () => {
     second.items.push('https://a.example/');
     second.fire();
     expect((await service.searchBookmarks('a')).results.map(r => r.url)).toEqual(['https://a.example/']);
+  });
+});
+
+describe('tab group context enrichment', () => {
+  it('attaches groupId and optional tabGroups metadata when available', async () => {
+    const env = fixture();
+    env.tabs[0].groupId = 12;
+    env.api.tabGroups = { query: vi.fn(async () => [{ id: 12, title: 'Work', color: 'blue' }]) };
+    const ctx = await env.service.getContext(10);
+    expect(ctx.tabs.find(t => t.id === env.tabs[0].id)).toMatchObject({ groupId: 12, groupTitle: 'Work', groupColor: 'blue' });
+    expect(ctx.tabs.find(t => t.id === env.tabs[1].id).groupId).toBeUndefined();
+  });
+
+  it('keeps groupId gracefully when tabGroups API is absent', async () => {
+    const env = fixture();
+    env.tabs[0].groupId = 9;
+    const ctx = await env.service.getContext(10);
+    const grouped = ctx.tabs.find(t => t.id === env.tabs[0].id);
+    expect(grouped.groupId).toBe(9);
+    expect(grouped.groupTitle).toBeUndefined();
+  });
+});
+
+describe('persistent Search filter (T58)', () => {
+  it('persists pinned filter in storage.session per privacy mode and returns it in getContext', async () => {
+    const env = fixture();
+    const session = new Map([['search.focus.2', 100]]);
+    env.api.storage.session = {
+      get: vi.fn(async keys => {
+        if (keys == null) return Object.fromEntries(session);
+        const list = Array.isArray(keys) ? keys : [keys];
+        return Object.fromEntries(list.filter(k => session.has(k)).map(k => [k, session.get(k)]));
+      }),
+      set: vi.fn(async items => { for (const [k, v] of Object.entries(items)) session.set(k, v); }),
+      remove: vi.fn(async keys => { for (const k of [].concat(keys)) session.delete(k); }),
+    };
+    expect(await env.service.getPinnedFilter(false)).toBeNull();
+    const saved = await env.service.setPinnedFilter({ query: '  roadmap  ', sources: { tabs: true, history: true } }, false);
+    expect(saved).toEqual({ query: 'roadmap', sources: { tabs: true, bookmarks: false, history: true, content: false } });
+    // Normal context sees it; private context stays isolated.
+    expect((await env.service.getContext(10)).pinnedFilter).toEqual(saved);
+    expect(await env.service.getPinnedFilter(true)).toBeNull();
+    expect((await env.service.getContext(30)).pinnedFilter).toBeUndefined();
+    // Clearing removes it from session storage.
+    expect(await env.service.setPinnedFilter(null, false)).toBeNull();
+    expect((await env.service.getContext(10)).pinnedFilter).toBeUndefined();
   });
 });

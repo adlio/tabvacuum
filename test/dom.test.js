@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { El, mountFixture } from './mocks/dom.js';
+import { mountFixture } from './mocks/dom.js';
 
 describe('mountFixture attribute parsing', () => {
   it('parses attributes independent of their source order', () => {

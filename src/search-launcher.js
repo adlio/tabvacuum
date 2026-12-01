@@ -4,8 +4,9 @@
 // first valid claim binds it to that frame. Sessions live in storage.session
 // so they survive worker suspension, and expire.
 import { mountSearchOverlay } from './search-overlay.js';
-import { normalizeQuery, normalizeSources, withTimeout } from './search-sources-core.js';
+import { normalizeQuery, normalizeSources } from './search-sources-core.js';
 import { validateTabIds } from './search-service.js';
+import { isWebUrl, serial as createSerial, withTimeout } from './utils.js';
 
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 export const UNCLAIMED_MS = 60_000;
@@ -81,12 +82,7 @@ export function createSearchLauncher(api, search, {
   const extensionOrigin = api.runtime.getURL('').replace(/\/$/, '');
 
   // Serializes session reads/writes within this worker; not an authority.
-  let queue = Promise.resolve();
-  function serial(fn) {
-    const run = queue.then(fn);
-    queue = run.catch(() => {});
-    return run;
-  }
+  const serial = createSerial();
 
   async function load() {
     const stored = (await api.storage.session.get(SESSIONS))[SESSIONS];
@@ -126,7 +122,7 @@ export function createSearchLauncher(api, search, {
   const closeUi = session => (session.mode === 'overlay' ? closeOverlay(session) : closeWindow(session));
 
   // Overlay needs a scriptable web page; everything else gets the window.
-  const canOverlay = tab => /^https?:\/\//.test(tab.url ?? '') && tab.active !== false;
+  const canOverlay = tab => isWebUrl(tab.url) && tab.active !== false;
 
   function launch(tab) {
     return serial(() => launchNow(tab, false));
@@ -699,6 +695,12 @@ export function createSearchLauncher(api, search, {
     return search.noteHints({ tip: typeof hints.tip === 'string' ? hints.tip : undefined });
   }
 
+  // Session-only persistent Search filter (T58).
+  async function setSearchFilter(message, sender) {
+    const { session } = await authorize(message, sender);
+    return { ok: true, pinnedFilter: await search.setPinnedFilter(message.filter ?? null, session.incognito) };
+  }
+
   // Stops this search's source scan; carries no query.
   async function cancelSearchSources(message, sender) {
     const { session } = await authorize(message, sender);
@@ -783,7 +785,7 @@ export function createSearchLauncher(api, search, {
   const handlers = {
     getSearchContext, activateSearchTab, dismissSearch, closeSearchTabs,
     activateHistoryResult, openSearchPermissions, querySearchSources, searchHandoffReady,
-    activateBookmarkResult, saveSearchDefault, noteSearchHints, cancelSearchSources,
+    activateBookmarkResult, saveSearchDefault, noteSearchHints, cancelSearchSources, setSearchFilter,
   };
   // Handlers that serialize their own critical sections.
   const unqueued = new Set(['querySearchSources', 'closeSearchTabs', 'searchHandoffReady', 'openSearchPermissions']);

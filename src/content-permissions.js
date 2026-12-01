@@ -2,7 +2,9 @@
 // for page-content search, and bookmark access (R15). Each asks for access only
 // when the user clicks its Allow button, and never reads pages or bookmarks itself.
 
-export const CONTENT_ORIGINS = Object.freeze(['http://*/*', 'https://*/*']);
+import { BOOKMARK_PERMISSION, CONTENT_ORIGINS } from './utils.js';
+
+export { CONTENT_ORIGINS };
 
 const CONTENT = {
   ids: {
@@ -33,7 +35,7 @@ const BOOKMARKS = {
     revoke: 'bookmark-access-revoke',
     message: 'bookmark-access-message',
   },
-  request: () => ({ permissions: ['bookmarks'] }),
+  request: () => ({ permissions: [...BOOKMARK_PERMISSION.permissions] }),
   text: {
     allowed: 'Bookmark access allowed. Turn on Bookmarks in Search to use it.',
     denied: 'Bookmark access was not allowed.',

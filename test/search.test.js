@@ -58,4 +58,13 @@ describe('typed search', () => {
     expect(ids(tabs, 'matching')[0]).toBe(2499);
     expect(performance.now() - before).toBeLessThan(1000);
   });
+
+  it('matches tabs by groupTitle when present without affecting ungrouped tabs', () => {
+    const tabs = [
+      { id: 1, title: 'Docs', url: 'https://docs.example/', groupId: 7, groupTitle: 'Release 0.11', lastAccessed: 10 },
+      { id: 2, title: 'Notes', url: 'https://notes.example/', lastAccessed: 20 },
+    ];
+    expect(rankTabs(tabs, 'release').map(r => r.tab.id)).toEqual([1]);
+    expect(rankTabs(tabs, 'notes').map(r => r.tab.id)).toEqual([2]);
+  });
 });

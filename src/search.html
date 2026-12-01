@@ -43,6 +43,10 @@
       </div>
     </div>
     <p class="source-line"><span id="source-status" role="status" aria-live="polite"></span></p>
+    <div id="filter-banner" class="filter-banner" hidden>
+      <span id="filter-banner-text" class="filter-banner-text"></span>
+      <button id="clear-filter" class="action" type="button">Clear filter</button>
+    </div>
     <div id="list-heading" class="list-heading">
       <span class="heading-text">
         <span id="list-label">Recent tabs</span>
@@ -50,6 +54,7 @@
         <span id="selection-status" role="status" aria-live="polite"></span>
       </span>
       <span class="actions">
+        <button id="pin-filter" class="action action-pin" type="button" aria-pressed="false" hidden>Pin filter</button>
         <button id="select-toggle" class="action" type="button">Select multiple</button>
         <button id="close-tabs" class="action action-danger" type="button" hidden>Close 0 tabs</button>
       </span>

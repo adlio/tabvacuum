@@ -1808,4 +1808,16 @@ describe('expanded search sources', () => {
     expect(env.api.permissions.request).toBeUndefined();
     expect(Object.keys(env.stored())).toEqual([token]);
   });
+
+  it('pins and clears a session filter only for an authorized search frame (T58)', async () => {
+    const env = sourcesSetup();
+    const token = await open(env);
+    await expect(env.send({ command: 'setSearchFilter', token, filter: { query: 'jira' } }, page())).rejects.toThrow();
+    const pinned = await env.send({ command: 'setSearchFilter', token, filter: { query: 'jira', sources: { tabs: true } } }, frame());
+    expect(pinned).toEqual({ ok: true, pinnedFilter: { query: 'jira', sources: { tabs: true, bookmarks: false, history: false, content: false } } });
+    const ctx = await env.send({ command: 'getSearchContext', token }, frame());
+    expect(ctx.pinnedFilter).toEqual(pinned.pinnedFilter);
+    const cleared = await env.send({ command: 'setSearchFilter', token, filter: null }, frame());
+    expect(cleared).toEqual({ ok: true, pinnedFilter: null });
+  });
 });

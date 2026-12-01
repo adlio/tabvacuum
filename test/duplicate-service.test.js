@@ -632,4 +632,21 @@ describe('duplicate service: Ask first (R14.11)', () => {
     await w.service.idle();
     expect(w.session['dupe.normal'].asking).toEqual({});
   });
+
+  it('restores an orphaned prompt tab even after a service-worker restart', async () => {
+    const w = ask();
+    const doc = w.existing(DOC);
+    w.existing('https://other.example/');
+    const dup = await w.open(DOC);
+    expect(w.session['dupe.normal'].asking[dup.id]).toMatchObject({ matchId: doc.id, url: DOC });
+
+    // Simulate a fresh worker instance with an empty in-memory store cache.
+    const restarted = createDuplicateService(w.api, { now: () => w.now, notify: w.notify, schedule: w.schedule });
+    w.tabs = w.tabs.filter(t => t.id !== doc.id);
+    await restarted.onRemoved(doc.id);
+    await restarted.idle();
+
+    expect(w.session['dupe.normal'].asking[dup.id]).toBeUndefined();
+    expect(w.tabs.find(t => t.id === dup.id)?.url).toBe(DOC);
+  });
 });

@@ -5,13 +5,14 @@ import {
   findDuplicates,
   planMerge,
   planSort,
+  sortUrlKey,
+  validateGeneralSettings,
   findBlankTabs,
   isBlankTab,
   parseCustomMatchers,
   computeFrecency,
   BLANK_NEW_TAB_URLS,
   BLANK_WELCOME_URLS,
-  SEARCH_ENGINE_HOMEPAGE_RE,
 } from '../src/core.js';
 
 // ---------------------------------------------------------------------------
@@ -191,6 +192,17 @@ describe('findDuplicates', () => {
     ];
     const result = findDuplicates(tabs, { ...defaultSettings, ignoreFragments: true });
     expect(result.toClose).toEqual([2]);
+  });
+
+  it('never deduplicates across normal vs private tabs or Firefox containers', () => {
+    const tabs = [
+      { id: 1, windowId: 1, url: 'https://example.com/page', active: false, pinned: false, audible: false, incognito: false, cookieStoreId: 'firefox-default' },
+      { id: 2, windowId: 1, url: 'https://example.com/page', active: false, pinned: false, audible: false, incognito: false, cookieStoreId: 'firefox-container-1' },
+      { id: 3, windowId: 2, url: 'https://example.com/page', active: false, pinned: false, audible: false, incognito: true },
+      { id: 4, windowId: 2, url: 'https://example.com/page', active: false, pinned: false, audible: false, incognito: true },
+    ];
+    const result = findDuplicates(tabs, defaultSettings);
+    expect(result.toClose).toEqual([4]);
   });
 });
 
@@ -441,6 +453,66 @@ describe('planSort', () => {
     // Descending: 70, 28, 5
     expect(result.moves.map((m) => m.tabId)).toEqual([2, 3, 1]);
     expect(result.message).toBe('Sorted 3 tabs by frecency');
+  });
+
+  it('normalizes http/https, www., and host case when sorting by URL', () => {
+    expect(sortUrlKey('https://www.Example.COM/b?x=1')).toBe('example.com/b?x=1');
+    expect(sortUrlKey('http://example.com/a')).toBe('example.com/a');
+    expect(sortUrlKey('about:blank')).toBe('about:blank');
+
+    const tabs = [
+      { id: 1, url: 'https://www.beta.com/page', pinned: false },
+      { id: 2, url: 'http://alpha.com/b', pinned: false },
+      { id: 3, url: 'https://www.Alpha.com/a', pinned: false },
+      { id: 4, url: 'https://alpha.com/c', pinned: false },
+    ];
+    const result = planSort(tabs, 'url', 'asc');
+    expect(result.moves.map(m => m.tabId)).toEqual([3, 2, 4, 1]);
+  });
+
+  it('keeps tab groups contiguous and sorts tabs within each group', () => {
+    const tabs = [
+      { id: 1, url: 'https://delta.com/', pinned: false, groupId: -1 },
+      { id: 2, url: 'https://zeta.com/', pinned: false, groupId: 10 },
+      { id: 3, url: 'https://beta.com/', pinned: false, groupId: 10 },
+      { id: 4, url: 'https://alpha.com/', pinned: false, groupId: -1 },
+      { id: 5, url: 'https://gamma.com/', pinned: false, groupId: -1 },
+    ];
+    const result = planSort(tabs, 'url', 'asc');
+    // alpha (4), then group 10 [beta (3), zeta (2)] placed at beta, then delta (1), gamma (5).
+    expect(result.moves.map(m => m.tabId)).toEqual([4, 3, 2, 1, 5]);
+    expect(result.groups).toEqual([{ groupId: 10, tabIds: [3, 2] }]);
+  });
+});
+
+describe('planMerge with tab groups', () => {
+  it('records sourceGroups for grouped unpinned tabs in source windows', () => {
+    const windows = [
+      { id: 1, tabs: [{ id: 10, pinned: false, groupId: -1 }] },
+      { id: 2, tabs: [
+        { id: 20, pinned: true, groupId: -1 },
+        { id: 21, pinned: false, groupId: 5 },
+        { id: 22, pinned: false, groupId: 5 },
+        { id: 23, pinned: false, groupId: -1 },
+      ] },
+    ];
+    const result = planMerge(windows, 1);
+    expect(result.sourceGroups).toEqual([{ sourceWindowId: 2, groupId: 5, tabIds: [21, 22] }]);
+  });
+});
+
+describe('validateGeneralSettings', () => {
+  it('accepts valid patches and rejects invalid fields', () => {
+    expect(validateGeneralSettings(null)).toBeNull();
+    expect(validateGeneralSettings({
+      searchScope: 'current', lastSortCriteria: 'frecency', lastSortDirection: 'desc',
+      ignoreFragments: true, blankCustomUrls: ['https://a.example/'],
+    })).toBeNull();
+    expect(validateGeneralSettings({ searchScope: 'other' })).toMatch(/scope/i);
+    expect(validateGeneralSettings({ lastSortCriteria: 'bogus' })).toMatch(/criteria/i);
+    expect(validateGeneralSettings({ lastSortDirection: 'sideways' })).toMatch(/direction/i);
+    expect(validateGeneralSettings({ ignoreFragments: 'yes' })).toMatch(/true or false/);
+    expect(validateGeneralSettings({ blankCustomUrls: Array.from({ length: 201 }, () => 'a') })).toMatch(/200 lines/);
   });
 });
 

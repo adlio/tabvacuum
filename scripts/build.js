@@ -77,7 +77,8 @@ for (const [srcFile, destDir] of [
   );
 }
 
-// Copy webextension-polyfill
+// Copy webextension-polyfill to both dist directories so shared extension HTML
+// pages (<script src="browser-polyfill.js">) load cleanly in both Chrome and Firefox.
 const polyfillPath = path.join(
   ROOT,
   'node_modules',

@@ -3,12 +3,12 @@
 import { searchPageContent } from './search-content.js';
 import {
   CONTENT_CONCURRENCY, CONTENT_LIMITS, CONTENT_TAB_LIMIT, CONTENT_TIMEOUT_MS, HISTORY_LIMIT,
-  buildBookmarkIndex, contentSkipReason, isSafeWebUrl, mapLimit, normalizeDefaultSources, readContentResult,
-  searchBookmarkIndex, selectHistory, sourceCounts, withTimeout,
+  buildBookmarkIndex, contentSkipReason, isSafeWebUrl, normalizeDefaultSources, normalizeQuery, normalizeSources, readContentResult,
+  searchBookmarkIndex, selectHistory, sourceCounts,
 } from './search-sources-core.js';
+import { BOOKMARK_PERMISSION, CONTENT_ORIGINS, isExtensionPageUrl, mapLimit, withTimeout } from './utils.js';
 
-export const CONTENT_ORIGINS = Object.freeze(['http://*/*', 'https://*/*']);
-export const BOOKMARK_PERMISSION = Object.freeze({ permissions: ['bookmarks'] });
+export { BOOKMARK_PERMISSION, CONTENT_ORIGINS };
 const HINT_TIPS = new Set(['tabs', 'bookmarks', 'history', 'content']);
 const HISTORY_RECHECK_LIMIT = 1000;
 const BOOKMARK_EVENTS = ['onCreated', 'onRemoved', 'onChanged', 'onMoved', 'onChildrenReordered', 'onImportEnded'];
@@ -16,14 +16,11 @@ const BOOKMARK_EVENTS = ['onCreated', 'onRemoved', 'onChanged', 'onMoved', 'onCh
 export function createSearchService(api, { contentTimeoutMs = CONTENT_TIMEOUT_MS, beforeOpen = async () => {} } = {}) {
   const prefix = api.extension?.inIncognitoContext ? 'search.focus.private.' : 'search.focus.';
   const focusKey = id => `${prefix}${id}`;
+  const filterKey = incognito => (incognito ? 'search.filter.private' : 'search.filter.normal');
   const searchUrl = api.runtime.getURL('search.html');
 
   /** True for TabVacuum's own search page (overlay frame or fallback window). */
-  function isSearchPage(url) {
-    if (typeof url !== 'string' || !url.startsWith(searchUrl)) return false;
-    const next = url[searchUrl.length];
-    return next === undefined || next === '?' || next === '#';
-  }
+  const isSearchPage = url => isExtensionPageUrl(url, searchUrl);
 
   async function recordFocus(tab, windowId, when = Date.now()) {
     if (isSearchPage(tab.url) || isSearchPage(tab.pendingUrl)) return;
@@ -168,26 +165,89 @@ export function createSearchService(api, { contentTimeoutMs = CONTENT_TIMEOUT_MS
     return { incognito: Boolean(window.incognito), current: searchScope === 'current', tabs };
   }
 
+  async function readTabGroups(tabs) {
+    const groups = new Map();
+    if (!tabs.some(tab => Number.isInteger(tab.groupId) && tab.groupId >= 0)) return groups;
+    if (typeof api.tabGroups?.query !== 'function') return groups;
+    try {
+      const list = await api.tabGroups.query({});
+      for (const g of Array.isArray(list) ? list : []) {
+        if (Number.isInteger(g?.id) && g.id >= 0) {
+          groups.set(g.id, {
+            title: typeof g.title === 'string' ? g.title : '',
+            color: typeof g.color === 'string' ? g.color : '',
+          });
+        }
+      }
+    } catch { /* tabGroups metadata is optional */ }
+    return groups;
+  }
+
+  function readPinnedFilter(raw) {
+    if (!raw || typeof raw !== 'object' || typeof raw.query !== 'string') return null;
+    const query = raw.query.trim();
+    if (!query || query.length > 256) return null;
+    return { query, sources: normalizeSources(raw.sources) };
+  }
+
+  /** Session-only pinned Search filter (T58), isolated per privacy mode. */
+  async function getPinnedFilter(incognito = false) {
+    const key = filterKey(Boolean(incognito));
+    try {
+      const stored = await api.storage.session.get(key);
+      return readPinnedFilter(stored?.[key]);
+    } catch {
+      return null;
+    }
+  }
+
+  async function setPinnedFilter(filter, incognito = false) {
+    const key = filterKey(Boolean(incognito));
+    if (!filter || typeof filter !== 'object') {
+      await api.storage.session.remove(key).catch(() => {});
+      return null;
+    }
+    const query = normalizeQuery(filter.query ?? '');
+    if (!query) {
+      await api.storage.session.remove(key).catch(() => {});
+      return null;
+    }
+    const value = { query, sources: normalizeSources(filter.sources) };
+    await api.storage.session.set({ [key]: value });
+    return value;
+  }
+
   /** currentTabId overrides "active tab of windowId", e.g. the page a search opened over. */
   async function getContext(windowId, { currentTabId } = {}) {
     const { tabs, incognito } = await loadScope(windowId);
     const current = currentTabId === undefined
       ? tabs.find(tab => tab.windowId === windowId && tab.active)
       : tabs.find(tab => tab.id === currentTabId);
-    const [times, contentPermission, index, stored] = await Promise.all([
+    const [times, contentPermission, index, stored, groups, pinnedFilter] = await Promise.all([
       api.storage.session.get(tabs.map(tab => focusKey(tab.id))), hasContentPermission(),
       bookmarks().catch(() => null),
       api.storage.local.get({ searchSources: null, searchTipsShown: {} }),
+      readTabGroups(tabs),
+      getPinnedFilter(incognito),
     ]);
     // ★ marks open tabs whose exact URL is bookmarked, whenever access is granted.
     const marked = new Set(index ? index.map(entry => entry.url) : []);
     const tips = stored.searchTipsShown && typeof stored.searchTipsShown === 'object' ? stored.searchTipsShown : {};
-    return {
+    const out = {
       windowId, currentTabId: current?.id,
-      tabs: tabs.map(tab => ({
-        id: tab.id, windowId: tab.windowId, title: tab.title || '', url: tab.url || '',
-        lastAccessed: times[focusKey(tab.id)] ?? tab.lastAccessed ?? 0,
-      })),
+      tabs: tabs.map(tab => {
+        const entry = {
+          id: tab.id, windowId: tab.windowId, title: tab.title || '', url: tab.url || '',
+          lastAccessed: times[focusKey(tab.id)] ?? tab.lastAccessed ?? 0,
+        };
+        if (Number.isInteger(tab.groupId) && tab.groupId >= 0) {
+          entry.groupId = tab.groupId;
+          const meta = groups.get(tab.groupId);
+          if (meta?.title) entry.groupTitle = meta.title;
+          if (meta?.color) entry.groupColor = meta.color;
+        }
+        return entry;
+      }),
       incognito, contentPermission, bookmarkPermission: Boolean(index),
       bookmarked: tabs.filter(tab => marked.has(tab.url)).map(tab => tab.id),
       defaultSources: normalizeDefaultSources(stored.searchSources),
@@ -195,6 +255,8 @@ export function createSearchService(api, { contentTimeoutMs = CONTENT_TIMEOUT_MS
         tipsShown: [...HINT_TIPS].filter(name => tips[name] === true),
       },
     };
+    if (pinnedFilter) out.pinnedFilter = pinnedFilter;
+    return out;
   }
 
   /** Records which one-time tips Search has shown (R15). */
@@ -444,6 +506,7 @@ export function createSearchService(api, { contentTimeoutMs = CONTENT_TIMEOUT_MS
     getContext, activate, closeSelected, installFocusTracking, isSearchPage,
     searchHistory, activateHistory, searchContent, hasContentPermission,
     searchBookmarks, activateBookmark, hasBookmarkPermission, countSources, noteHints, saveDefaultSources,
+    getPinnedFilter, setPinnedFilter,
     closeSkipReason, canHostSearch, handoffTargets,
   };
 }

@@ -60,6 +60,33 @@ describe('Ask first prompt page', () => {
     expect(ui.$('ask-status').textContent).toBe('Opening the page…');
   });
 
+  it('shows expired and error messages for lost or failed prompt loads', async () => {
+    const lost = setup({ state: 'lost' });
+    await lost.ready;
+    expect(lost.$('ask-form').hidden).toBe(true);
+    expect(lost.$('ask-status').textContent).toMatch(/prompt has expired/i);
+
+    const { document, byId } = mountFixture(html);
+    const sendMessage = vi.fn(async () => { throw new Error('Background unreachable'); });
+    const { ready } = startAsk({ document, browser: { runtime: { sendMessage } }, location: { replace: vi.fn() } });
+    await ready;
+    expect(byId.get('ask-form').hidden).toBe(true);
+    expect(byId.get('ask-status').textContent).toBe('Could not load this prompt: Background unreachable');
+  });
+
+  it('re-enables buttons and reports an error when a choice fails', async () => {
+    const info = { state: 'ask', title: 'Roadmap', host: 'docs.example.com' };
+    const ui = setup(info, { error: 'Not a prompt page.' });
+    await ui.ready;
+    ui.$('ask-switch').dispatch('click');
+    ui.$('ask-form').dispatch('submit', { preventDefault: () => {} });
+    await settle();
+    expect(ui.$('ask-status').hidden).toBe(false);
+    expect(ui.$('ask-status').textContent).toBe('Something went wrong: Not a prompt page.');
+    expect(ui.$('ask-switch').disabled).toBe(false);
+    expect(ui.$('ask-keep').disabled).toBe(false);
+  });
+
   it('the page is not web-accessible and names no TabVacuum internals', () => {
     for (const file of ['src/manifest.chrome.json', 'src/manifest.firefox.json']) {
       expect(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')).not.toContain('ask.html');

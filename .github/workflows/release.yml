@@ -18,22 +18,17 @@ jobs:
           node-version: '20'
           cache: 'npm'
       - run: npm ci
+      - run: npx eslint src/ test/ scripts/build.js vitest.config.js
       - run: npx vitest run
-      - run: node scripts/build.js
+      - run: npm run package
       - run: npx web-ext lint --source-dir dist/firefox/
-
-      - name: Package Firefox extension
-        run: cd dist/firefox && zip -r ../../tabvacuum-firefox.zip .
-
-      - name: Package Chrome extension
-        run: cd dist/chrome && zip -r ../../tabvacuum-chrome.zip .
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            tabvacuum-firefox.zip
-            tabvacuum-chrome.zip
+            artifacts/tabvacuum-firefox.zip
+            artifacts/tabvacuum-chrome.zip
           generate_release_notes: true
 
       - name: Publish to Firefox Add-ons
@@ -52,7 +47,7 @@ jobs:
           CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
         run: |
           npx chrome-webstore-upload-cli upload \
-            --source tabvacuum-chrome.zip \
+            --source artifacts/tabvacuum-chrome.zip \
             --extension-id "$CHROME_EXTENSION_ID" \
             --client-id "$CHROME_CLIENT_ID" \
             --client-secret "$CHROME_CLIENT_SECRET" \

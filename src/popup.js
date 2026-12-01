@@ -1,10 +1,10 @@
 // TabVacuum popup UI
 import { renderShortcuts } from './shortcuts.js';
 import {
-  NO_REPLY, REFRESH_MS, canEnableAuto, convertDuration, createEditorLease, createLatest,
-  createRuleWriter, describeAuto, describeMain, describeManual, describeUnavailable, domainOf, durationFromMs, formatViewedAgo,
-  isStaleState, parseDuration, ruleLabel, scopeState, tabCount, watchStaleSources,
+  NO_REPLY, createLatest, createStaleController, describeMain, describeManual, domainOf,
+  formatViewedAgo, setGate, setText, tabCount,
 } from './stale-ui.js';
+import { errorText } from './utils.js';
 
 const ACTIONS = {
   closeDuplicates: { busy: 'Closing duplicate tabs...', failed: 'Could not close duplicate tabs' },
@@ -27,13 +27,6 @@ const HISTORY_SORTS = new Set(['visitCount', 'frecency']);
 const HISTORY_DETAIL = 'Reading browsing history. Press Esc to dismiss.';
 const EVENT_DEBOUNCE_MS = 300;
 
-const errorText = err => String(err?.message ?? err ?? 'Unknown error');
-
-// Writes only on change, so unchanged refreshes cause no DOM or screen-reader churn.
-function setText(node, text) {
-  if (node.textContent !== text) node.textContent = text;
-}
-
 export function startPopup({ document, window, browser, locale }) {
   const $ = id => document.getElementById(id);
   const main = document.querySelector('main');
@@ -45,10 +38,6 @@ export function startPopup({ document, window, browser, locale }) {
   const status = { box: $('status'), spinner: $('status-spinner'), title: $('status-title'), detail: $('status-detail'), close: $('status-close'), review: $('status-review') };
   let pending = false;
   let dismissed = false;
-  let teardown = () => {};
-
-  // A dismissed menu is gone for good: late replies must not touch it or reopen anything.
-  window.addEventListener('pagehide', () => { dismissed = true; teardown(); });
 
   function render({ tone, title, detail = '', busy = false, closable = false, reviewable = false }) {
     status.box.dataset.tone = tone;
@@ -81,7 +70,7 @@ export function startPopup({ document, window, browser, locale }) {
       if (busy) button.setAttribute('aria-disabled', 'true');
       else button.removeAttribute('aria-disabled');
     }
-    renderStale();
+    stale.render();
   }
 
   function finishWithError(trigger, text, staleClose = false) {
@@ -177,43 +166,102 @@ export function startPopup({ document, window, browser, locale }) {
 
   status.close.addEventListener('click', () => window.close());
 
+  $('btn-settings')?.addEventListener('click', () => {
+    if (dismissed) return;
+    Promise.resolve(browser.runtime.openOptionsPage?.()).then(
+      () => { if (!dismissed) window.close(); },
+      () => {},
+    );
+  });
+
+  // Live cleanup counts for Close duplicates and Close blank tabs.
+  const countEls = { duplicates: $('dupes-count'), blanks: $('blank-count') };
+  const countsLatest = createLatest();
+
+  function setCountBadge(node, count, singular) {
+    if (!node) return;
+    if (Number.isSafeInteger(count) && count > 0) {
+      setText(node, String(count));
+      node.setAttribute('aria-label', `${count} ${singular}${count === 1 ? '' : 's'}`);
+      node.hidden = false;
+    } else {
+      node.hidden = true;
+      setText(node, '');
+      node.removeAttribute('aria-label');
+    }
+  }
+
+  async function refreshCounts() {
+    if (dismissed || stale.windowId == null || pending) return;
+    const isLatest = countsLatest.next();
+    let reply;
+    try {
+      reply = await browser.runtime.sendMessage({ command: 'getCleanupCounts', windowId: stale.windowId });
+    } catch {
+      return;
+    }
+    if (dismissed || !isLatest()) return;
+    setCountBadge(countEls.duplicates, reply?.duplicates, 'duplicate tab');
+    setCountBadge(countEls.blanks, reply?.blanks, 'blank tab');
+  }
+
   // ---- Stale tabs (R4) ----
   // Opening, reviewing and editing never remove tabs. Only "Close N tabs now"
   // does, and only for the background-issued preview currently shown.
   const ui = {
     button: $('btn-stale'), panel: $('stale-panel'), title: $('stale-title'), caption: $('stale-caption'),
-    ruleLabel: $('stale-rule-label'),
-    value: $('stale-value'), unit: $('stale-unit'), ruleError: $('stale-rule-error'),
+    label: $('stale-rule-label'), value: $('stale-value'), unit: $('stale-unit'), error: $('stale-rule-error'),
     auto: $('stale-auto'), autoDetail: $('stale-auto-detail'), count: $('stale-count'),
     protect: $('stale-protect'), review: $('stale-review'), close: $('stale-close'),
     list: $('stale-review-list'), message: $('stale-message'),
   };
   const formControls = [ui.value, ui.unit];
-  let windowId = null;
-  let incognito = false;
-  let state = null;       // latest valid getStaleState reply
-  let current = false;    // state follows every confirmed write and may authorize a close
-  let loadError = '';
   let closing = false;
   let recovering = false;
-  let ruleDirty = false;  // the duration fields hold an uncommitted edit
-  let shownUnit = ui.unit.value;
   let listed = '';
-  const latest = createLatest();
-  const lease = createEditorLease(params => browser.runtime.sendMessage({ command: 'staleEditor', windowId, ...params }));
 
-  const send = (command, params = {}) => browser.runtime.sendMessage({ command, windowId, ...params });
-  const rule = createRuleWriter(settings => send('setStaleRule', { settings }));
-  const ruleInput = () => parseDuration(ui.value.value, ui.unit.value);
-  const enabled = () => rule.value('autoCloseStaleEnabled'); // true, false, or null when unknown
-  const savedMs = () => rule.value('staleThresholdMs');
-  // The shown preview matches the saved rule and every write has settled.
-  const settled = () => Boolean(state) && current && !loadError && !rule.busy && !ruleDirty;
+  const stale = createStaleController({
+    browser, document, elements: ui, locale,
+    isDisposed: () => dismissed,
+    isBlocked: () => pending || closing,
+    canRefresh: () => !closing && !recovering,
+    onRender: ({ now, on, shown }) => {
+      const head = describeMain({ state: shown, enabled: on, error: stale.loadError, now, locale });
+      setText(ui.title, head.title);
+      setText(ui.caption, head.caption);
+      ui.caption.hidden = !head.caption;
+      if (head.tone) ui.caption.dataset.tone = head.tone;
+      else delete ui.caption.dataset.tone;
 
-  const canClose = () => settled() && !closing && !recovering && !pending && state.preview.count > 0;
-  const canEnable = () => windowId != null && settled() && !pending && !closing && canEnableAuto(state);
-  // Turning automation off never waits for a preview, a save or a close.
-  const canDisable = () => windowId != null;
+      if (stale.settled()) {
+        const manual = describeManual(stale.state, stale.incognito);
+        setText(ui.count, manual.count);
+        setText(ui.protect, manual.protections);
+        setText(ui.close, `Close ${tabCount(stale.state.preview.count)} now`);
+      } else {
+        setText(ui.count, stale.loadError ? `Stale-tab status unavailable: ${stale.loadError}` : stale.state ? 'Updating count…' : 'Checking…');
+        setText(ui.close, 'Close tabs now');
+      }
+      // The shared busy gate (setBusy) covers these too; this adds their own conditions.
+      setGate(ui.close, canClose());
+      setGate(ui.review, stale.settled() && !pending && !recovering);
+      if (stale.loadError) setReviewOpen(false);
+      for (const control of formControls) control.disabled = pending || closing;
+      renderList();
+    },
+    onReady: () => {
+      if (!ui.panel.hidden) stale.lease.open();
+      loadSettings();
+    },
+    onRefresh: () => {
+      refreshCounts();
+    },
+  });
+
+  // A dismissed menu is gone for good: late replies must not touch it or reopen anything.
+  window.addEventListener('pagehide', () => { dismissed = true; stale.teardown(); });
+
+  const canClose = () => stale.settled() && !closing && !recovering && !pending && stale.state.preview.count > 0;
 
   function setStaleOpen(open) {
     if (open === !ui.panel.hidden) return;
@@ -222,10 +270,10 @@ export function startPopup({ document, window, browser, locale }) {
     if (open) {
       sortOptions.hidden = true;
       $('btn-sort').setAttribute('aria-expanded', 'false');
-      if (windowId != null) lease.open();
+      if (stale.windowId != null) stale.lease.open();
     } else {
       setReviewOpen(false);
-      lease.close();
+      stale.lease.close();
     }
   }
 
@@ -236,12 +284,12 @@ export function startPopup({ document, window, browser, locale }) {
   }
 
   function renderList() {
-    if (ui.list.hidden || !state) return;
+    if (ui.list.hidden || !stale.state) return;
     const now = Date.now();
-    const { tabs, count } = state.preview;
+    const { tabs, count } = stale.state.preview;
     const rows = tabs.map(tab => ({
       title: String(tab.title || tab.url || 'Untitled tab'),
-      meta: [domainOf(tab.url), formatViewedAgo(tab.lastViewedAt, now, locale, state.ageBasis)].filter(Boolean).join(' · '),
+      meta: [domainOf(tab.url), formatViewedAgo(tab.lastViewedAt, now, locale, stale.state.ageBasis)].filter(Boolean).join(' · '),
     }));
     const key = JSON.stringify([rows, count]);
     if (key === listed) return;
@@ -268,187 +316,22 @@ export function startPopup({ document, window, browser, locale }) {
     ui.list.replaceChildren(...items);
   }
 
-  function setGate(node, allowed) {
-    if (allowed) node.removeAttribute('aria-disabled');
-    else node.setAttribute('aria-disabled', 'true');
-  }
-
-  function renderStale() {
-    const now = Date.now();
-    const on = enabled();
-    const shown = current ? state : null;
-    setText(ui.ruleLabel, ruleLabel(state?.ageBasis));
-    const head = describeMain({ state: shown, enabled: on, error: loadError, now, locale });
-    setText(ui.title, head.title);
-    setText(ui.caption, head.caption);
-    ui.caption.hidden = !head.caption;
-    if (head.tone) ui.caption.dataset.tone = head.tone;
-    else delete ui.caption.dataset.tone;
-
-    // Never overwrite an edit, or fields that already show the saved duration
-    // (168 hours stays 168 hours rather than flipping to 7 days).
-    const ms = savedMs();
-    if (!ruleDirty) {
-      if (ms != null && ruleInput().ms !== ms) {
-        const { value, unit } = durationFromMs(ms);
-        ui.value.value = String(value);
-        ui.unit.value = unit;
-      }
-      shownUnit = ui.unit.value;
-      setRuleError('');
-    }
-    // Shows the latest choice, including one not yet confirmed. Unknown is mixed, never off.
-    ui.auto.indeterminate = on == null;
-    ui.auto.checked = on === true;
-    setGate(ui.auto, on === false ? canEnable() : canDisable());
-
-    const autoLine = rule.busy ? { text: 'Saving…', tone: 'muted' }
-      : loadError ? { text: describeUnavailable(on), tone: 'error' } : describeAuto(shown, now, locale);
-    setText(ui.autoDetail, autoLine.text);
-    if (autoLine.tone) ui.autoDetail.dataset.tone = autoLine.tone;
-    else delete ui.autoDetail.dataset.tone;
-
-    if (settled()) {
-      const manual = describeManual(state, incognito);
-      setText(ui.count, manual.count);
-      setText(ui.protect, manual.protections);
-      setText(ui.close, `Close ${tabCount(state.preview.count)} now`);
-    } else {
-      setText(ui.count, loadError ? `Stale-tab status unavailable: ${loadError}` : state ? 'Updating count…' : 'Checking…');
-      setText(ui.close, 'Close tabs now');
-    }
-    // The shared busy gate (setBusy) covers these too; this adds their own conditions.
-    setGate(ui.close, canClose());
-    setGate(ui.review, settled() && !pending && !recovering);
-    if (loadError) setReviewOpen(false);
-    for (const control of formControls) control.disabled = pending || closing;
-    renderList();
-  }
-
-  function setRuleError(text) {
-    setText(ui.ruleError, text);
-    ui.ruleError.hidden = !text;
-    if (text) ui.value.setAttribute('aria-invalid', 'true');
-    else ui.value.removeAttribute('aria-invalid');
-  }
-
-  function showMessage(text) {
-    setText(ui.message, text);
-  }
-
-  async function refresh({ recovery = false } = {}) {
-    if (dismissed || windowId == null || rule.busy || closing || (recovering && !recovery)) return;
-    const isLatest = latest.next();
-    let reply;
-    try {
-      reply = await send('getStaleState');
-    } catch (error) {
-      reply = { error: errorText(error) };
-    }
-    if (dismissed || !isLatest()) return;
-    if (isStaleState(reply)) {
-      state = scopeState(reply, incognito);
-      rule.learn(state.settings);
-      current = true;
-      loadError = '';
-    } else {
-      current = false;
-      loadError = reply?.error ? String(reply.error) : NO_REPLY;
-    }
-    renderStale();
-  }
-
-  let debounce;
-  function scheduleRefresh() {
-    clearTimeout(debounce);
-    debounce = setTimeout(refresh, EVENT_DEBOUNCE_MS);
-  }
-
-  // Sent at once, even while another save or a close is running: the
-  // background applies setStaleRule writes in arrival order (createRuleWriter).
-  async function save(settings) {
-    current = false;
-    latest.invalidate();
-    showMessage('');
-    const saving = rule.save(settings);
-    renderStale();
-    const { ok, error } = await saving;
-    if (dismissed) return;
-    if (!ok) showMessage(`Could not save the stale-tab rule: ${error}`);
-    renderStale();
-    refresh();
-  }
-
-  function onRuleEdit() {
-    ruleDirty = true;
-    shownUnit = ui.unit.value;
-    latest.invalidate();
-    setRuleError(ruleInput().error ?? '');
-    renderStale();
-  }
-
-  function commitRule() {
-    if (!ruleDirty) return;
-    const parsed = ruleInput();
-    if (parsed.error) return setRuleError(parsed.error);
-    if (windowId == null || savedMs() == null || pending || closing) return;
-    ruleDirty = false;
-    if (parsed.ms === savedMs()) {
-      renderStale();
-      refresh();
-      return;
-    }
-    save({ staleThresholdMs: parsed.ms });
-  }
-
-  // Shows the same duration in the new unit and saves nothing. Choosing hours
-  // on the way to typing 168 never saves 7 hours.
-  function onUnitChange() {
-    const converted = convertDuration(ui.value.value, shownUnit, ui.unit.value);
-    shownUnit = ui.unit.value;
-    if (converted != null) ui.value.value = converted;
-    const parsed = ruleInput();
-    ruleDirty = parsed.ms !== savedMs();
-    latest.invalidate();
-    setRuleError(parsed.error ?? '');
-    renderStale();
-  }
-
-  // Escape abandons a half-typed duration instead of saving it on blur.
-  function discardRuleEdit() {
-    if (!ruleDirty) return;
-    ruleDirty = false;
-    renderStale();
-  }
-
-  ui.value.addEventListener('input', onRuleEdit);
-  ui.value.addEventListener('change', commitRule);
-  ui.unit.addEventListener('change', onUnitChange);
-
-  ui.auto.addEventListener('change', () => {
-    // From on or unknown, the only change offered is turning automation off.
-    const enabling = enabled() === false;
-    if (enabling ? canEnable() : canDisable()) save({ autoCloseStaleEnabled: enabling });
-    else renderStale();
-  });
-
   ui.button.addEventListener('click', () => {
     if (pending) return;
     setStaleOpen(ui.panel.hidden);
   });
 
   status.review.addEventListener('click', async () => {
-    if (pending || dismissed || closing || recovering || rule.busy) return;
+    if (pending || dismissed || closing || recovering || stale.busy) return;
     recovering = true;
     try {
       setStaleOpen(true);
       setReviewOpen(false);
-      current = false;
-      latest.invalidate();
-      renderStale();
-      await refresh({ recovery: true });
+      stale.invalidate();
+      stale.render();
+      await stale.refresh({ force: true });
       if (dismissed) return;
-      if (current && !loadError) {
+      if (stale.current && !stale.loadError) {
         setReviewOpen(true);
         ui.list.scrollIntoView?.({ block: 'start' });
         ui.list.focus({ preventScroll: true });
@@ -458,34 +341,34 @@ export function startPopup({ document, window, browser, locale }) {
       }
     } finally {
       recovering = false;
-      if (!dismissed) renderStale();
+      if (!dismissed) stale.render();
     }
   });
 
   ui.review.addEventListener('click', () => {
-    if (pending || recovering || !settled()) return;
+    if (pending || recovering || !stale.settled()) return;
     setReviewOpen(ui.list.hidden);
   });
 
   ui.close.addEventListener('click', async () => {
     if (dismissed || !canClose()) return;
-    const previewId = state.preview.id;
+    const previewId = stale.state.preview.id;
     closing = true;
-    latest.invalidate();
-    const outcome = await run(ui.close, 'closeStalePreview', { windowId, previewId }, { title: ACTIONS.closeStalePreview.busy });
+    stale.invalidateLatest();
+    const outcome = await run(ui.close, 'closeStalePreview', { windowId: stale.windowId, previewId }, { title: ACTIONS.closeStalePreview.busy });
     closing = false;
     if (dismissed || outcome === 'closed') return;
     // A used preview never authorizes a second close; fetch a fresh one.
-    current = false;
-    renderStale();
-    refresh();
+    stale.markStale();
+    stale.render();
+    stale.refresh();
   });
 
   // Escape collapses the review list, then the stale controls, before the browser dismisses the menu.
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || pending) return;
     if (ui.list.hidden && ui.panel.hidden) return;
-    discardRuleEdit();
+    stale.discardRuleEdit();
     if (!ui.list.hidden) {
       setReviewOpen(false);
       ui.review.focus();
@@ -506,42 +389,16 @@ export function startPopup({ document, window, browser, locale }) {
       return;
     }
     if (dismissed) return;
-    rule.learn(settings, { fill: true });
-    renderStale();
+    stale.rule.learn(settings, { fill: true });
+    stale.render();
   }
 
   async function startStale() {
-    renderStale();
-    let win;
-    try {
-      win = await browser.windows?.getCurrent?.();
-    } catch {
-      win = null;
-    }
-    if (dismissed) return;
-    if (!Number.isSafeInteger(win?.id)) {
-      loadError = 'The current window is unavailable.';
-      renderStale();
-      return;
-    }
-    windowId = win.id;
-    incognito = win.incognito === true;
-    const unwatch = watchStaleSources(browser, scheduleRefresh);
-    const poll = setInterval(() => {
-      if (document.visibilityState !== 'hidden') refresh();
-    }, REFRESH_MS);
-    teardown = () => {
-      unwatch();
-      clearInterval(poll);
-      clearTimeout(debounce);
-      lease.close();
-    };
-    if (!ui.panel.hidden) lease.open();
-    loadSettings();
-    refresh();
+    await stale.start({ debounceMs: EVENT_DEBOUNCE_MS });
+    if (dismissed || stale.windowId == null) return;
     let intent;
     try {
-      intent = await send('consumeStaleIntent');
+      intent = await stale.send('consumeStaleIntent');
     } catch {
       intent = null;
     }

@@ -20,6 +20,7 @@ import {
   ANCHOR_DRIFT_MS, MAX_JOURNAL_ENTRIES, buildCorrector, emptyJournal,
   readJournal, recordSupersededAnchor,
 } from './stale-age.js';
+import { errorText, serial } from './utils.js';
 
 export const STALE_ALARM = 'atv-stale-sweep';
 export const PREVIEW_EXPIRED = 'This list of stale tabs is out of date. Review the tabs again before closing them.';
@@ -54,18 +55,7 @@ const ns = incognito => (incognito === true ? 'private' : 'normal');
 const keyOf = (kind, space) => `stale.${kind}.${space}`;
 const isId = id => Number.isSafeInteger(id) && id >= 0;
 const isTime = t => Number.isFinite(t) && t > 0;
-const errorText = err => String(err?.message ?? err ?? 'Unknown error');
 const pick = (object, keys) => Object.fromEntries(keys.filter(key => Object.hasOwn(object, key)).map(key => [key, object[key]]));
-
-// Runs async functions one at a time, in call order. A failure does not block later calls.
-function serial() {
-  let tail = Promise.resolve();
-  return fn => {
-    const run = tail.then(fn, fn);
-    tail = run.catch(() => {});
-    return run;
-  };
-}
 
 export function createStaleService(api, {
   now = () => Date.now(),

@@ -1,14 +1,13 @@
-// Shared stale-tab presentation for the toolbar menu and Settings (R4, R5).
-// Pure helpers plus one small lease client. The background owns eligibility
-// and scheduling; this module only formats and validates what it reports.
+// Shared stale-tab presentation and controller for the toolbar menu and Settings (R4, R5).
+// Pure helpers plus a shared lease/rule/refresh controller. The background owns
+// eligibility and scheduling; this module only formats, validates and coordinates UI state.
+import { DAY_MS, HOUR_MS, errorText } from './utils.js';
 
 export const ENABLED_TITLE = 'Stale Tabs (Auto-Close Enabled)';
 export const DISABLED_TITLE = 'Stale Tabs';
 export const REFRESH_MS = 5000;
 export const LEASE_RENEW_MS = 5000;
 
-const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
 const UNIT_MS = { days: DAY_MS, hours: HOUR_MS };
 
 export const NO_REPLY = "Aaron's Tab Vacuum did not respond.";
@@ -25,7 +24,6 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const isCount = n => Number.isSafeInteger(n) && n >= 0;
 const isTime = t => Number.isFinite(t) && t > 0;
 const isThreshold = ms => Number.isSafeInteger(ms) && ms > 0;
-const errorText = err => String(err?.message ?? err ?? 'Unknown error');
 
 // Stale age is reported differently per browser, so the background states which
 // basis applies through getStaleState's `ageBasis`. Firefox exposes a tab's
@@ -322,4 +320,243 @@ export function watchStaleSources(browser, onChange) {
   ].filter(event => typeof event?.addListener === 'function');
   for (const event of events) event.addListener(onChange);
   return () => { for (const event of events) event.removeListener?.(onChange); };
+}
+
+// Writes only on change, so unchanged refreshes cause no DOM or screen-reader churn.
+export function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+export function setGate(node, allowed) {
+  if (allowed) node.removeAttribute('aria-disabled');
+  else node.setAttribute('aria-disabled', 'true');
+}
+
+// Shared stale-tab state machine for popup.js and options.js: owns window
+// discovery, debounced event + interval refresh, rule editing/validation,
+// automation toggle, and editor lease management so both surfaces stay in sync.
+export function createStaleController({
+  browser, document, elements, locale,
+  isDisposed, isBlocked = () => false, canRefresh = () => true,
+  includeErrorInAutoDetail = false, showUpdatingDetail = false,
+  onRender = () => {}, onSaved = () => {}, onReady = () => {}, onRefresh = () => {},
+}) {
+  let windowId = null;
+  let incognito = false;
+  let state = null;       // latest valid getStaleState reply
+  let current = false;    // state follows every confirmed write and may authorize a close
+  let loadError = '';
+  let ruleDirty = false;  // the duration fields hold an uncommitted edit
+  let shownUnit = elements.unit.value;
+  let debounce;
+  let poll;
+  let unwatch = () => {};
+
+  const latest = createLatest();
+  const send = (command, params = {}) => browser.runtime.sendMessage({ command, windowId, ...params });
+  const lease = createEditorLease(params => send('staleEditor', params));
+  const rule = createRuleWriter(settings => send('setStaleRule', { settings }));
+
+  const ruleInput = () => parseDuration(elements.value.value, elements.unit.value);
+  const enabled = () => rule.value('autoCloseStaleEnabled');
+  const savedMs = () => rule.value('staleThresholdMs');
+  const settled = () => Boolean(state) && current && !loadError && !rule.busy && !ruleDirty;
+  const canEnable = () => windowId != null && settled() && !isBlocked() && canEnableAuto(state);
+  // Turning automation off never waits for a preview, a save or a close.
+  const canDisable = () => windowId != null;
+
+  function setRuleError(text) {
+    setText(elements.error, text);
+    elements.error.hidden = !text;
+    if (text) elements.value.setAttribute('aria-invalid', 'true');
+    else elements.value.removeAttribute('aria-invalid');
+  }
+
+  function showMessage(text) {
+    setText(elements.message, text);
+  }
+
+  function render() {
+    const now = Date.now();
+    const on = enabled();
+    const shown = current ? state : null;
+    setText(elements.label, ruleLabel(state?.ageBasis));
+
+    // Never overwrite an edit, or fields that already show the saved duration
+    // (168 hours stays 168 hours rather than flipping to 7 days).
+    const ms = savedMs();
+    if (!ruleDirty) {
+      if (ms != null && ruleInput().ms !== ms) {
+        const { value, unit } = durationFromMs(ms);
+        elements.value.value = String(value);
+        elements.unit.value = unit;
+      }
+      shownUnit = elements.unit.value;
+      setRuleError('');
+    }
+
+    // Shows the latest choice, including one not yet confirmed. Unknown is mixed, never off.
+    elements.auto.indeterminate = on == null;
+    elements.auto.checked = on === true;
+    setGate(elements.auto, on === false ? canEnable() : canDisable());
+
+    const autoLine = rule.busy ? { text: 'Saving…', tone: 'muted' }
+      : loadError ? { text: includeErrorInAutoDetail ? `${describeUnavailable(on)} ${loadError}` : describeUnavailable(on), tone: 'error' }
+      : showUpdatingDetail && state && (!current || ruleDirty) ? { text: 'Updating…', tone: 'muted' }
+      : describeAuto(showUpdatingDetail ? state : shown, now, locale);
+    setText(elements.autoDetail, autoLine.text);
+    if (autoLine.tone) elements.autoDetail.dataset.tone = autoLine.tone;
+    else delete elements.autoDetail.dataset.tone;
+
+    onRender({ now, on, shown });
+  }
+
+  async function refresh({ force = false } = {}) {
+    if (isDisposed() || windowId == null || rule.busy || (!force && !canRefresh())) return;
+    onRefresh();
+    const isLatest = latest.next();
+    let reply;
+    try {
+      reply = await send('getStaleState');
+    } catch (error) {
+      reply = { error: errorText(error) };
+    }
+    if (isDisposed() || !isLatest()) return;
+    if (isStaleState(reply)) {
+      state = scopeState(reply, incognito);
+      rule.learn(state.settings);
+      current = true;
+      loadError = '';
+    } else {
+      current = false;
+      loadError = reply?.error ? String(reply.error) : NO_REPLY;
+    }
+    render();
+  }
+
+  // Sent at once, even while another save or a close is running: the
+  // background applies setStaleRule writes in arrival order (createRuleWriter).
+  async function save(settings) {
+    current = false;
+    latest.invalidate();
+    showMessage('');
+    const saving = rule.save(settings);
+    render();
+    const { ok, error } = await saving;
+    if (isDisposed()) return;
+    if (ok) onSaved(settings);
+    else showMessage(`Could not save the stale-tab rule: ${error}`);
+    render();
+    refresh();
+  }
+
+  function onRuleEdit() {
+    ruleDirty = true;
+    shownUnit = elements.unit.value;
+    latest.invalidate();
+    setRuleError(ruleInput().error ?? '');
+    render();
+  }
+
+  function commitRule() {
+    if (!ruleDirty) return;
+    const parsed = ruleInput();
+    if (parsed.error) { setRuleError(parsed.error); return; }
+    if (windowId == null || savedMs() == null || isBlocked()) return;
+    ruleDirty = false;
+    if (parsed.ms === savedMs()) {
+      render();
+      refresh();
+      return;
+    }
+    save({ staleThresholdMs: parsed.ms });
+  }
+
+  // Shows the same duration in the new unit and saves nothing. Choosing hours
+  // on the way to typing 168 never saves 7 hours.
+  function onUnitChange() {
+    const converted = convertDuration(elements.value.value, shownUnit, elements.unit.value);
+    shownUnit = elements.unit.value;
+    if (converted != null) elements.value.value = converted;
+    const parsed = ruleInput();
+    ruleDirty = parsed.ms !== savedMs();
+    latest.invalidate();
+    setRuleError(parsed.error ?? '');
+    render();
+  }
+
+  // Escape abandons a half-typed duration instead of saving it on blur (R4.2).
+  function discardRuleEdit({ refreshAfter = false } = {}) {
+    if (!ruleDirty) return false;
+    ruleDirty = false;
+    render();
+    if (refreshAfter) refresh();
+    return true;
+  }
+
+  elements.value.addEventListener('input', onRuleEdit);
+  elements.value.addEventListener('change', commitRule);
+  elements.unit.addEventListener('change', onUnitChange);
+  elements.auto.addEventListener('change', () => {
+    // From on or unknown, the only change offered is turning automation off.
+    const enabling = enabled() === false;
+    if (enabling ? canEnable() : canDisable()) save({ autoCloseStaleEnabled: enabling });
+    else render();
+  });
+
+  function teardown() {
+    unwatch();
+    clearInterval(poll);
+    clearTimeout(debounce);
+    lease.close();
+  }
+
+  async function start({ debounceMs = 300 } = {}) {
+    render();
+    let win;
+    try {
+      win = await browser.windows?.getCurrent?.();
+    } catch {
+      win = null;
+    }
+    if (isDisposed()) return;
+    if (!Number.isSafeInteger(win?.id)) {
+      loadError = 'The current window is unavailable.';
+      render();
+      return;
+    }
+    windowId = win.id;
+    incognito = win.incognito === true;
+    unwatch = watchStaleSources(browser, () => {
+      clearTimeout(debounce);
+      debounce = setTimeout(refresh, debounceMs);
+    });
+    poll = setInterval(() => {
+      if (document.visibilityState !== 'hidden') refresh();
+    }, REFRESH_MS);
+    onReady({ windowId, incognito });
+    refresh();
+  }
+
+  return {
+    get windowId() { return windowId; },
+    get incognito() { return incognito; },
+    get state() { return state; },
+    get current() { return current; },
+    get loadError() { return loadError; },
+    get ruleDirty() { return ruleDirty; },
+    get busy() { return rule.busy; },
+    lease,
+    rule,
+    send,
+    settled,
+    invalidate() { current = false; latest.invalidate(); },
+    invalidateLatest() { latest.invalidate(); },
+    markStale() { current = false; },
+    discardRuleEdit,
+    render,
+    refresh,
+    start,
+    teardown,
+  };
 }

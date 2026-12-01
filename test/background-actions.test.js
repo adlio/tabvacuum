@@ -393,7 +393,7 @@ describe('keyboard commands', () => {
 });
 
 describe('context menu', () => {
-  it.each(['tv-dupes', 'tv-merge', 'tv-sort-url', 'tv-sort-frecency', 'tv-blank'])(
+  it.each(['tv-dupes', 'tv-merge', 'tv-sort-url', 'tv-sort-title', 'tv-sort-last', 'tv-sort-visit', 'tv-sort-frecency', 'tv-blank'])(
     '%s notifies its result once', async menuItemId => {
       await listeners.menu({ menuItemId });
       expect(api.notifications.create).toHaveBeenCalledTimes(1);
@@ -537,5 +537,152 @@ describe('stale tabs', () => {
     listeners.installed({ reason: 'install' });
     expect(api.storage.local.remove).not.toHaveBeenCalled();
     expect(api.storage.local.set).not.toHaveBeenCalledWith(expect.objectContaining({ searchBookmarksNew: expect.anything() }));
+  });
+});
+
+describe('bounded history sorting, context isolation, menus, and safe replies', () => {
+  it('history-based sort uses a 365-day lookback, exact URL match, deduplication, and skips pinned/non-web tabs', async () => {
+    const now = Date.now();
+    api.tabs.query.mockResolvedValue([
+      { id: 1, windowId: 1, url: 'https://pinned.example/', pinned: true },
+      { id: 2, windowId: 1, url: 'about:blank', pinned: false },
+      { id: 3, windowId: 1, url: 'https://old-popular.example/', pinned: false },
+      { id: 4, windowId: 1, url: 'https://old-popular.example/', pinned: false },
+      { id: 5, windowId: 1, url: 'https://recent.example/', pinned: false },
+    ]);
+    api.history.search.mockImplementation(async ({ text, startTime, maxResults }) => {
+      expect(maxResults).toBe(10);
+      expect(now - startTime).toBeGreaterThanOrEqual(364 * DAY);
+      expect(now - startTime).toBeLessThanOrEqual(366 * DAY);
+      if (text === 'https://old-popular.example/') {
+        return [
+          { url: 'https://old-popular.example/subpage', visitCount: 999, lastVisitTime: now },
+          { url: 'https://old-popular.example/', visitCount: 40, lastVisitTime: now - 10 * DAY },
+        ];
+      }
+      if (text === 'https://recent.example/') {
+        return [{ url: 'https://recent.example/', visitCount: 5, lastVisitTime: now - 1000 }];
+      }
+      return [];
+    });
+
+    const result = await send({ command: 'sortTabs', criteria: 'frecency', direction: 'desc' }).replied;
+    expect(result.error).toBeUndefined();
+    // Only the 2 unique unpinned web URLs were queried (not pinned or about:blank).
+    expect(api.history.search).toHaveBeenCalledTimes(2);
+    // old-popular frecency: 40 * 0.4 = 16; recent frecency: 5 * 1.0 = 5; about:blank: 0.
+    expect(api.tabs.move.mock.calls.map(([id]) => id)).toEqual([3, 4, 5, 2]);
+  });
+
+  it('closeDuplicates keeps normal and private tabs separate', async () => {
+    api.tabs.query.mockResolvedValue([
+      { id: 1, windowId: 1, url: 'https://shared.example/', active: true, pinned: false, audible: false, incognito: false },
+      { id: 2, windowId: 2, url: 'https://shared.example/', active: false, pinned: false, audible: false, incognito: true },
+      { id: 3, windowId: 2, url: 'https://other.example/', active: true, pinned: false, audible: false, incognito: true },
+    ]);
+    api.windows.getCurrent.mockResolvedValue({ id: 1, incognito: false });
+    const result = await send({ command: 'closeDuplicates' }).replied;
+    expect(result.message).toBe('No duplicate tabs found');
+    expect(api.tabs.remove).not.toHaveBeenCalled();
+  });
+
+  it('mergeWindows merges only normal windows matching the focused privacy context', async () => {
+    api.windows.getCurrent.mockResolvedValue({ id: 1, type: 'normal', incognito: false });
+    api.windows.getAll.mockResolvedValue([
+      { id: 1, type: 'normal', incognito: false, tabs: [{ id: 10, pinned: false }] },
+      { id: 2, type: 'normal', incognito: false, tabs: [{ id: 20, pinned: false }] },
+      { id: 3, type: 'normal', incognito: true, tabs: [{ id: 30, pinned: false }] },
+      { id: 4, type: 'popup', incognito: false, tabs: [{ id: 40, pinned: false }] },
+    ]);
+    const result = await send({ command: 'mergeWindows' }).replied;
+    expect(result.message).toBe('Merged 2 windows (2 tabs)');
+    expect(api.tabs.move).toHaveBeenCalledWith([20], { windowId: 1, index: -1 });
+    expect(api.windows.remove).toHaveBeenCalledWith(2);
+    expect(api.windows.remove).not.toHaveBeenCalledWith(3);
+    expect(api.windows.remove).not.toHaveBeenCalledWith(4);
+  });
+
+  it('clears existing context menus via removeAll before recreating on update', async () => {
+    const order = [];
+    api.contextMenus.removeAll = vi.fn(async () => { order.push('removeAll'); });
+    api.contextMenus.create.mockImplementation(() => { order.push('create'); });
+    listeners.installed({ reason: 'update' });
+    await flush();
+    expect(order[0]).toBe('removeAll');
+    expect(order.filter(x => x === 'create').length).toBeGreaterThan(0);
+  });
+
+  it('validates general settings in saveSettings', async () => {
+    expect(await send({ command: 'saveSettings', settings: { searchScope: 'invalid' } }, OPTIONS).replied)
+      .toMatchObject({ error: expect.stringMatching(/scope/i) });
+    expect(await send({ command: 'saveSettings', settings: { blankCustomUrls: 'not-an-array' } }, OPTIONS).replied)
+      .toMatchObject({ error: expect.stringMatching(/200 lines/) });
+    expect(api.storage.local.set).not.toHaveBeenCalled();
+  });
+
+  it('handles non-Error launcher rejections and dead callers without unhandled rejections', async () => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      launcher.handleMessage.mockReturnValue(Promise.reject('plain string failure'));
+      const sendResponse = vi.fn(() => { throw new Error('Receiving end does not exist'); });
+      expect(listeners.message({ command: 'getSearchContext', token: 't' }, { id: EXT, url: `${BASE}search.html` }, sendResponse)).toBe(true);
+      await flush();
+      expect(sendResponse).toHaveBeenCalledWith({ error: 'plain string failure', message: 'Error: plain string failure' });
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
+  it('preserves tab groups during sortTabs and mergeWindows when tabs.group is available', async () => {
+    api.tabs.group = vi.fn(async () => 99);
+    api.tabGroups = {
+      get: vi.fn(async () => ({ title: 'Project', color: 'green', collapsed: false })),
+      update: vi.fn(async () => {}),
+    };
+    api.tabs.query.mockResolvedValue([
+      { id: 1, windowId: 1, url: 'https://zeta.example/', pinned: false, groupId: 5 },
+      { id: 2, windowId: 1, url: 'https://alpha.example/', pinned: false, groupId: 5 },
+      { id: 3, windowId: 1, url: 'https://beta.example/', pinned: false, groupId: -1 },
+    ]);
+    await send({ command: 'sortTabs', criteria: 'url', direction: 'asc' }).replied;
+    expect(api.tabs.move.mock.calls.map(([id]) => id)).toEqual([2, 1, 3]);
+    expect(api.tabs.group).toHaveBeenCalledWith({ groupId: 5, tabIds: [2, 1] });
+
+    api.tabs.group.mockClear();
+    api.windows.getAll.mockResolvedValue([
+      { id: 1, type: 'normal', incognito: false, tabs: [{ id: 10, pinned: false, groupId: -1 }] },
+      { id: 2, type: 'normal', incognito: false, tabs: [
+        { id: 20, pinned: false, groupId: 7 },
+        { id: 21, pinned: false, groupId: 7 },
+      ] },
+    ]);
+    await send({ command: 'mergeWindows' }).replied;
+    expect(api.tabs.group).toHaveBeenCalledWith({ tabIds: [20, 21], createProperties: { windowId: 1 } });
+    expect(api.tabGroups.update).toHaveBeenCalledWith(99, { title: 'Project', color: 'green', collapsed: false });
+  });
+
+  it('getCleanupCounts returns duplicate and blank tab counts scoped to the window privacy context', async () => {
+    api.tabs.query.mockResolvedValue([
+      { id: 1, windowId: 1, url: 'https://a.example/', active: true, pinned: false, audible: false, incognito: false },
+      { id: 2, windowId: 1, url: 'https://a.example/', active: false, pinned: false, audible: false, incognito: false },
+      { id: 3, windowId: 1, url: 'about:blank', active: false, pinned: false, audible: false, incognito: false },
+      { id: 4, windowId: 2, url: 'about:blank', active: false, pinned: false, audible: false, incognito: true },
+    ]);
+    const counts = await send({ command: 'getCleanupCounts', windowId: 1 }).replied;
+    expect(counts).toEqual({ duplicates: 1, blanks: 1 });
+  });
+
+  it('degrades gracefully when history.search rejects during visitCount sort', async () => {
+    api.history.search.mockRejectedValue(new Error('history db locked'));
+    const result = await send({ command: 'sortTabs', criteria: 'visitCount', direction: 'desc' }).replied;
+    expect(result.error).toBeUndefined();
+    expect(result.message).toMatch(/Sorted \d+ tabs by visit count/);
+  });
+
+  it('routes dupeAskInfo messages through duplicate service authorization', async () => {
+    const reply = await send({ command: 'dupeAskInfo' }, { id: EXT, url: `${BASE}ask.html`, tab: { id: 1, windowId: 1, incognito: false } }).replied;
+    expect(reply).toEqual({ state: 'lost' });
   });
 });

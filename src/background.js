@@ -1,12 +1,25 @@
 // background.js — Wiring layer for TabVacuum
 import './polyfill.js';
-import { findDuplicates, planMerge, planSort, findBlankTabs, computeFrecency, validateDuplicateSettings } from './core.js';
+import {
+  findDuplicates, planMerge, planSort, findBlankTabs, computeFrecency, validateGeneralSettings,
+} from './core.js';
+import { DAY_MS, errorText, isWebUrl, mapLimit, withTimeout } from './utils.js';
 
 import { createSearchService } from './search-service.js';
 import { normalizeDefaultSources } from './search-sources-core.js';
 import { createSearchLauncher } from './search-launcher.js';
 import { createStaleService, OPEN_FAILED } from './stale-service.js';
 import { createDuplicateService } from './duplicate-service.js';
+
+// Bounded history-enrichment limits for visit-count and frecency sorting (R3.1d).
+// A 365-day lookback covers every frecency decay bucket (<1d, <7d, <30d, >=30d)
+// while letting the browser range-prune older history; concurrency, per-URL
+// timeout and total wall-time budget guarantee sorting never hangs.
+const HISTORY_SORT_LOOKBACK_MS = 365 * DAY_MS;
+const HISTORY_SORT_MAX_RESULTS = 10;
+const HISTORY_SORT_CONCURRENCY = 8;
+const HISTORY_SORT_ITEM_TIMEOUT_MS = 500;
+const HISTORY_SORT_BUDGET_MS = 2500;
 
 // Listeners register synchronously at top level, so a sleeping worker still
 // hears the tab event that wakes it (R14).
@@ -30,7 +43,7 @@ const DEFAULTS = {
   searchScope: 'all',
   // R15: the sources a new search starts with. Contents is never a default.
   searchSources: { tabs: true, bookmarks: false, history: false },
-  staleThresholdMs: 7 * 24 * 60 * 60 * 1000,
+  staleThresholdMs: 7 * DAY_MS,
   autoCloseStaleEnabled: false,
   ignoreFragments: false,
   ignoreQueryParams: false,
@@ -56,7 +69,7 @@ async function getSettings() {
 // Every settings write, Settings page included, goes through the stale
 // service's gate, which validates stale-rule fields and reconciles the schedule.
 function saveSettings(settings, windowId) {
-  const error = settings && typeof settings === 'object' ? validateDuplicateSettings(settings) : null;
+  const error = validateGeneralSettings(settings);
   if (error) return Promise.reject(new Error(error));
   const patch = settings && typeof settings === 'object' && 'searchSources' in settings
     ? { ...settings, searchSources: normalizeDefaultSources(settings.searchSources) } : settings;
@@ -71,8 +84,6 @@ async function notify(message) {
     iconUrl: 'icons/icon-96.png',
   });
 }
-
-const errorText = err => String(err?.message ?? err ?? 'Unknown error');
 
 const stale = createStaleService(browser, { notify });
 stale.install();
@@ -106,31 +117,77 @@ async function runAction(action) {
   return result;
 }
 
-async function closeMatchingTabs(findFn) {
-  const settings = await getSettings();
-  const tabs = await browser.tabs.query({});
+async function currentIncognito(tab) {
+  if (typeof tab?.incognito === 'boolean') return tab.incognito;
+  try {
+    return Boolean((await browser.windows.getCurrent())?.incognito);
+  } catch {
+    return false;
+  }
+}
+
+async function closeMatchingTabs(findFn, tab) {
+  const [settings, incognito, allTabs] = await Promise.all([
+    getSettings(),
+    currentIncognito(tab),
+    browser.tabs.query({}),
+  ]);
+  // Keep normal and private windows separate (matters on Firefox's shared worker).
+  const tabs = allTabs.filter(t => Boolean(t.incognito) === incognito);
   const { toClose, message } = findFn(tabs, settings);
   if (toClose.length) await browser.tabs.remove(toClose);
   return { message };
 }
 
-const closeDuplicates = () => closeMatchingTabs(findDuplicates);
+const closeDuplicates = tab => closeMatchingTabs(findDuplicates, tab);
 
 async function mergeWindows() {
-  const windows = await browser.windows.getAll({ populate: true });
-  const focused = await browser.windows.getCurrent();
-  const { moves, emptyWindowIds, pinnedTabIds, message } = planMerge(windows, focused.id);
+  const [windows, focused] = await Promise.all([
+    browser.windows.getAll({ populate: true, windowTypes: ['normal'] }),
+    browser.windows.getCurrent(),
+  ]);
+  // Merge only ordinary windows sharing the focused window's privacy mode, so
+  // private tabs never try to move into normal windows and popups stay put.
+  const sameContext = windows.filter(
+    w => (w.type === undefined || w.type === 'normal') && Boolean(w.incognito) === Boolean(focused.incognito)
+  );
+  const { moves, emptyWindowIds, pinnedTabIds, sourceGroups, message } = planMerge(sameContext, focused.id);
+
+  // Snapshot source group metadata (when the browser exposes tabGroups) before
+  // moving tabs out of the source windows.
+  const groupMeta = new Map();
+  if (sourceGroups.length && typeof browser.tabGroups?.get === 'function') {
+    for (const g of sourceGroups) {
+      try {
+        const meta = await browser.tabGroups.get(g.groupId);
+        if (meta) groupMeta.set(g.groupId, { title: meta.title, color: meta.color, collapsed: meta.collapsed });
+      } catch { /* metadata is optional */ }
+    }
+  }
 
   for (const move of moves) {
     await browser.tabs.move(move.tabIds, {
       windowId: move.windowId,
-      index: move.index
+      index: move.index,
     });
   }
 
   // Restore pinned state for tabs that were pinned in their source window
   for (const tabId of pinnedTabIds) {
     await browser.tabs.update(tabId, { pinned: true });
+  }
+
+  // Recreate tab groups from source windows in the target window.
+  if (sourceGroups.length && typeof browser.tabs?.group === 'function') {
+    for (const g of sourceGroups) {
+      try {
+        const newGroupId = await browser.tabs.group({ tabIds: g.tabIds, createProperties: { windowId: focused.id } });
+        const meta = groupMeta.get(g.groupId);
+        if (meta && Number.isInteger(newGroupId) && typeof browser.tabGroups?.update === 'function') {
+          await browser.tabGroups.update(newGroupId, meta);
+        }
+      } catch { /* grouping unavailable or tab closed; keep merged tabs */ }
+    }
   }
 
   for (const windowId of emptyWindowIds) {
@@ -145,6 +202,47 @@ async function mergeWindows() {
   return { message };
 }
 
+async function enrichTabsWithHistory(tabs, criteria, now) {
+  // Pinned tabs are never sorted, and non-web URLs have no web history.
+  const eligible = tabs.filter(tab => !tab.pinned && isWebUrl(tab.url));
+  const uniqueUrls = [...new Set(eligible.map(tab => tab.url))];
+  const stats = new Map();
+  if (uniqueUrls.length) {
+    const startTime = Math.max(0, now - HISTORY_SORT_LOOKBACK_MS);
+    const deadline = now + HISTORY_SORT_BUDGET_MS;
+    const controller = new AbortController();
+    const budgetTimer = setTimeout(() => controller.abort(), HISTORY_SORT_BUDGET_MS);
+    try {
+      await mapLimit(uniqueUrls, HISTORY_SORT_CONCURRENCY, async url => {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) { controller.abort(); return; }
+        try {
+          const results = await withTimeout(
+            browser.history.search({ text: url, startTime, maxResults: HISTORY_SORT_MAX_RESULTS }),
+            Math.min(HISTORY_SORT_ITEM_TIMEOUT_MS, remaining),
+          );
+          const item = Array.isArray(results) ? results.find(r => r?.url === url) : undefined;
+          const visitCount = item?.visitCount || 0;
+          const frecency = criteria === 'frecency'
+            ? computeFrecency(visitCount, item?.lastVisitTime || 0, now)
+            : 0;
+          stats.set(url, { visitCount, frecency });
+        } catch {
+          stats.set(url, { visitCount: 0, frecency: 0 });
+        }
+      }, controller.signal);
+    } finally {
+      clearTimeout(budgetTimer);
+    }
+  }
+
+  for (const tab of tabs) {
+    const entry = stats.get(tab.url);
+    tab.visitCount = entry?.visitCount || 0;
+    if (criteria === 'frecency') tab.frecency = entry?.frecency || 0;
+  }
+}
+
 async function sortTabs(criteria, direction) {
   const settings = await getSettings();
   criteria = criteria || settings.lastSortCriteria;
@@ -152,42 +250,49 @@ async function sortTabs(criteria, direction) {
 
   await saveSettings({
     lastSortCriteria: criteria,
-    lastSortDirection: direction
+    lastSortDirection: direction,
   });
 
   const tabs = await browser.tabs.query({ currentWindow: true });
 
-  // Enrich tabs with history data when needed
   if (criteria === 'visitCount' || criteria === 'frecency') {
-    const now = Date.now();
-    for (const tab of tabs) {
-      try {
-        const results = await browser.history.search({
-          text: tab.url,
-          maxResults: 1
-        });
-        const item = results[0];
-        tab.visitCount = item?.visitCount || 0;
-        if (criteria === 'frecency') {
-          tab.frecency = computeFrecency(item?.visitCount || 0, item?.lastVisitTime || 0, now);
-        }
-      } catch {
-        tab.visitCount = 0;
-        tab.frecency = 0;
-      }
-    }
+    await enrichTabsWithHistory(tabs, criteria, Date.now());
   }
 
-  const { moves, message } = planSort(tabs, criteria, direction);
+  const { moves, groups, message } = planSort(tabs, criteria, direction);
 
   for (const move of moves) {
     await browser.tabs.move(move.tabId, { index: move.index });
   }
 
+  // Re-assert tab group membership so moves across indices never split a group.
+  if (groups.length && typeof browser.tabs?.group === 'function') {
+    for (const g of groups) {
+      try {
+        await browser.tabs.group({ groupId: g.groupId, tabIds: g.tabIds });
+      } catch { /* group gone or unsupported */ }
+    }
+  }
+
   return { message };
 }
 
-const closeBlankTabs = () => closeMatchingTabs(findBlankTabs);
+const closeBlankTabs = tab => closeMatchingTabs(findBlankTabs, tab);
+
+async function getCleanupCounts(windowId) {
+  let incognito = false;
+  if (Number.isSafeInteger(windowId)) {
+    try { incognito = Boolean((await browser.windows.get(windowId))?.incognito); } catch { incognito = await currentIncognito(); }
+  } else {
+    incognito = await currentIncognito();
+  }
+  const [settings, allTabs] = await Promise.all([getSettings(), browser.tabs.query({})]);
+  const tabs = allTabs.filter(t => Boolean(t.incognito) === incognito);
+  return {
+    duplicates: findDuplicates(tabs, settings).toClose.length,
+    blanks: findBlankTabs(tabs, settings).toClose.length,
+  };
+}
 
 // Toggle Firefox's native vertical tabs between the horizontal tab strip and
 // the vertical sidebar. Firefox-only: the `browser.browserSettings.verticalTabs`
@@ -208,6 +313,17 @@ async function toggleVerticalTabs() {
   return { message: value ? 'Vertical tabs off' : 'Vertical tabs on' };
 }
 
+// Safely delivers an async reply through sendResponse without throwing when the
+// caller (popup, overlay iframe, or prompt tab) has already closed.
+function replyAsync(promise, sendResponse, formatError = err => ({ error: errorText(err), message: `Error: ${errorText(err)}` })) {
+  Promise.resolve(promise)
+    .catch(formatError)
+    .then(result => {
+      try { sendResponse(result); } catch { /* caller is gone */ }
+    });
+  return true;
+}
+
 // Message handler for popup and options pages
 // Uses sendResponse callback pattern for Chrome compatibility.
 // Returning a Promise from onMessage only works in Chrome 144+ natively;
@@ -222,28 +338,21 @@ const isTrustedPage = sender => sender.id === browser.runtime.id &&
 
 browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const searching = launcher.handleMessage(message, sender);
-  if (searching) {
-    searching
-      .then(sendResponse)
-      .catch(err => sendResponse({ error: err.message, message: `Error: ${err.message}` }));
-    return true;
-  }
+  if (searching) return replyAsync(searching, sendResponse);
+
   // The Ask first prompt page authorizes itself by its own tab (R14.11).
   const asking = dupes.handleAskMessage(message, sender);
-  if (asking) {
-    asking
-      .then(sendResponse)
-      .catch(err => sendResponse({ error: errorText(err) }));
-    return true;
-  }
+  if (asking) return replyAsync(asking, sendResponse, err => ({ error: errorText(err) }));
+
   if (!isTrustedPage(sender)) return;
 
   const handlers = {
     launchSearch: () => openSearch(),
-    closeDuplicates: () => runAction(closeDuplicates),
+    closeDuplicates: () => runAction(() => closeDuplicates()),
     mergeWindows: () => runAction(mergeWindows),
-    closeBlankTabs: () => runAction(closeBlankTabs),
+    closeBlankTabs: () => runAction(() => closeBlankTabs()),
     getSettings,
+    getCleanupCounts: () => getCleanupCounts(message.windowId),
     sortTabs: () => runAction(() => sortTabs(message.criteria, message.direction)),
     saveSettings: () => saveSettings(message.settings, message.windowId),
     getStaleState: () => stale.getState(message.windowId),
@@ -258,21 +367,11 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   // The reply is sent only after the action and its notification settle. The
   // work itself does not depend on delivery: a dismissed popup just drops it.
-  handler()
-    .catch(err => ({ error: errorText(err), message: `Error: ${errorText(err)}` }))
-    .then(result => {
-      try { sendResponse(result); } catch { /* caller is gone */ }
-    });
-  return true; // keep message channel open for async sendResponse
+  return replyAsync(handler(), sendResponse);
 });
 
-// Register context menus on install
-browser.runtime.onInstalled.addListener(details => {
-  // 0.10.0 stored a counter for a "New" mark on Search's Bookmarks button; the mark is gone.
-  if (details?.reason === 'update') browser.storage.local.remove('searchBookmarksNew').catch(() => {});
-  const menus = browser.contextMenus;
+function createContextMenus(menus) {
   const tabContext = browser.runtime.getURL('').startsWith('moz-extension:') ? ['tab'] : ['action'];
-
   menus.create({ id: 'tv-dupes', title: 'Close Duplicate Tabs', contexts: tabContext });
   menus.create({ id: 'tv-merge', title: 'Merge All Windows', contexts: tabContext });
   menus.create({ id: 'tv-sort', title: 'Sort Tabs', contexts: tabContext });
@@ -283,6 +382,18 @@ browser.runtime.onInstalled.addListener(details => {
   menus.create({ id: 'tv-sort-frecency', parentId: 'tv-sort', title: 'by Frecency', contexts: tabContext });
   menus.create({ id: 'tv-stale', title: 'Review Stale Tabs…', contexts: tabContext });
   menus.create({ id: 'tv-blank', title: 'Close Blank Tabs', contexts: tabContext });
+}
+
+// Register context menus on install/update (clearing old items first to avoid duplicate-ID errors).
+browser.runtime.onInstalled.addListener(details => {
+  // 0.10.0 stored a counter for a "New" mark on Search's Bookmarks button; the mark is gone.
+  if (details?.reason === 'update') browser.storage.local.remove('searchBookmarksNew').catch(() => {});
+  const menus = browser.contextMenus;
+  if (typeof menus.removeAll === 'function') {
+    Promise.resolve(menus.removeAll()).catch(() => {}).then(() => createContextMenus(menus));
+  } else {
+    createContextMenus(menus);
+  }
 });
 
 // Handle context menu clicks
@@ -292,14 +403,14 @@ browser.contextMenus.onClicked.addListener(async (info, tab) => {
     return;
   }
   const menuActions = {
-    'tv-dupes': closeDuplicates,
+    'tv-dupes': () => closeDuplicates(tab),
     'tv-merge': mergeWindows,
     'tv-sort-url': () => sortTabs('url', 'asc'),
     'tv-sort-title': () => sortTabs('title', 'asc'),
     'tv-sort-last': () => sortTabs('lastAccessed', 'desc'),
     'tv-sort-visit': () => sortTabs('visitCount', 'desc'),
     'tv-sort-frecency': () => sortTabs('frecency', 'desc'),
-    'tv-blank': closeBlankTabs
+    'tv-blank': () => closeBlankTabs(tab),
   };
 
   const action = menuActions[info.menuItemId];
@@ -318,14 +429,13 @@ browser.commands.onCommand.addListener(async (command, tab) => {
     return;
   }
   const commandActions = {
-    'close-duplicates': closeDuplicates,
+    'close-duplicates': () => closeDuplicates(tab),
     'merge-windows': mergeWindows,
-    'sort-tabs': sortTabs,
-    'close-blank': closeBlankTabs,
-    'toggle-vertical-tabs': toggleVerticalTabs
+    'sort-tabs': () => sortTabs(),
+    'close-blank': () => closeBlankTabs(tab),
+    'toggle-vertical-tabs': toggleVerticalTabs,
   };
 
   const action = commandActions[command];
-  // Called with no arguments so the shortcut sort uses the saved criteria.
-  if (action) await runAction(() => action());
+  if (action) await runAction(action);
 });

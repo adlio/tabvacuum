@@ -296,9 +296,7 @@ test('findDuplicates closes newer duplicate', () => {
 });
 ```
 
-For `background.js` wiring (message listener, context menus), a manual mock of
-`browser.*` is provided at `test/mocks/browser.js`. This is a lightweight object with
-`vi.fn()` stubs for the APIs we use, following Google's recommended approach.
+For `background.js` and service wiring (message listener, context menus, storage, alarms), each test suite constructs a lightweight manual mock of `browser.*` with `vi.fn()` stubs for the APIs it exercises, without third-party mock libraries.
 
 ### Linting
 

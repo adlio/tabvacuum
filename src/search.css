@@ -236,7 +236,16 @@ footer kbd { margin-right: 2px; }
 .star { color: var(--accent); font-size: 14px; }
 .path { margin-top: 1px; color: var(--muted-foreground); font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .badge-bookmark { border-color: var(--accent); color: var(--accent); }
+.badge-group { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .badge-tab { color: var(--muted-foreground); }
+.filter-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 0 14px 6px; padding: 5px 10px;
+  border: 1px solid var(--accent); border-radius: 7px;
+  background: var(--accent-soft); color: var(--foreground); font-size: 12px;
+}
+.filter-banner-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.action-pin[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .badge-open { border-color: var(--foreground); color: var(--foreground); }
 .source-line {
   flex: none; display: flex; flex-wrap: wrap; gap: 2px 10px;

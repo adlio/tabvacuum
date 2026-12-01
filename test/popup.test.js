@@ -1116,3 +1116,37 @@ describe('stale recovery refresh coordination', () => {
     expect(ui.stale().closeDisabled).toBe(true);
   });
 });
+
+describe('popup settings button and live cleanup counts', () => {
+  beforeEach(fakeClock);
+  afterEach(() => vi.useRealTimers());
+
+  it('opens the options page and closes the popup when Settings is clicked', async () => {
+    const openOptionsPage = vi.fn(async () => {});
+    const ui = setup(async () => ({ message: 'ok' }), { runtime: { sendMessage: vi.fn(async () => ({ message: 'ok' })), openOptionsPage } });
+    ui.press(ui.$('btn-settings'));
+    await settle();
+    expect(openOptionsPage).toHaveBeenCalledTimes(1);
+    expect(ui.window.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows live duplicate and blank counts when non-zero and hides them at zero', async () => {
+    let counts = { duplicates: 3, blanks: 2 };
+    const ui = staleSetup({ getCleanupCounts: async () => counts });
+    await settle();
+    expect(ui.$('dupes-count').hidden).toBe(false);
+    expect(ui.$('dupes-count').textContent).toBe('3');
+    expect(ui.$('dupes-count').getAttribute('aria-label')).toBe('3 duplicate tabs');
+    expect(ui.$('blank-count').hidden).toBe(false);
+    expect(ui.$('blank-count').textContent).toBe('2');
+
+    counts = { duplicates: 0, blanks: 1 };
+    ui.tabs.onRemoved.fire();
+    await vi.advanceTimersByTimeAsync(300);
+    await settle();
+    expect(ui.$('dupes-count').hidden).toBe(true);
+    expect(ui.$('blank-count').hidden).toBe(false);
+    expect(ui.$('blank-count').textContent).toBe('1');
+    expect(ui.$('blank-count').getAttribute('aria-label')).toBe('1 blank tab');
+  });
+});

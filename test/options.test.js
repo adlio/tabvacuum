@@ -4,6 +4,7 @@ import { startOptions } from '../src/options.js';
 import { El, mountFixture } from './mocks/dom.js';
 
 const html = readFileSync(new URL('../src/options.html', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../src/options.css', import.meta.url), 'utf8');
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const NOW = new Date(2026, 9, 6, 21, 15).getTime();
@@ -132,9 +133,43 @@ describe('settings: stale tabs', () => {
   it('does not save defaults over settings that failed to load', async () => {
     const ui = setup({ getSettings: async () => { throw new Error('no background'); } });
     await ui.ready;
+    expect(ui.$('status').textContent).toBe('Could not load settings: no background');
+    expect(ui.$('status').dataset.tone).toBe('error');
     ui.$('skip-pinned').dispatch('change');
     await settle();
     expect(ui.sent('saveSettings')).toEqual([]);
+  });
+
+  it('reports saveSettings errors instead of claiming Settings saved', async () => {
+    const ui = setup({ saveSettings: async () => ({ error: 'The never list takes up to 200 lines.' }) });
+    await ui.ready;
+    ui.$('ignore-query').checked = true;
+    ui.$('ignore-query').dispatch('change');
+    await settle();
+    expect(ui.$('status').textContent).toBe('Could not save settings: The never list takes up to 200 lines.');
+    expect(ui.$('status').dataset.tone).toBe('error');
+  });
+
+  it('reports rejected saveSettings sends instead of claiming Settings saved', async () => {
+    const ui = setup({ saveSettings: async () => { throw new Error('background unavailable'); } });
+    await ui.ready;
+    ui.$('ignore-query').checked = true;
+    ui.$('ignore-query').dispatch('change');
+    await settle();
+    expect(ui.$('status').textContent).toBe('Could not save settings: background unavailable');
+    expect(ui.$('status').dataset.tone).toBe('error');
+  });
+
+  it('Escape abandons an unfinished duration edit and restores the saved rule', async () => {
+    const ui = setup();
+    await ui.ready;
+    await settle();
+    ui.$('stale-value').value = '99';
+    ui.$('stale-value').dispatch('input');
+    const event = ui.$('stale-value').dispatch('keydown', { key: 'Escape' });
+    expect(event.defaultPrevented).toBe(true);
+    expect(ui.$('stale-value').value).toBe('3');
+    expect(ui.sent('setStaleRule')).toEqual([]);
   });
 
   it.each([['0'], ['2.5'], ['x'], ['104249992'], ['']])('rejects %s days inline and never saves it', async value => {
@@ -357,6 +392,29 @@ describe('settings: stale tabs', () => {
     ui.document.dispatch('visibilitychange');
     await settle();
     expect(ui.sent('staleEditor').at(-1)).toMatchObject({ open: false });
+  });
+  it('uses shared ui-theme tokens with no hardcoded hex colors', () => {
+    expect(css).toMatch(/@import "ui-theme\.css"/);
+    expect(css).not.toMatch(/#[0-9a-f]{3,6}\b/i);
+  });
+
+  it('debounces textarea input saves and cancels pending saves on pagehide', async () => {
+    const ui = setup();
+    await ui.ready;
+    ui.$('blank-custom').value = 'https://custom.example/\n';
+    ui.$('blank-custom').dispatch('input');
+    expect(ui.sent('saveSettings')).toEqual([]);
+    await vi.advanceTimersByTimeAsync(400);
+    await settle();
+    expect(ui.sent('saveSettings')).toHaveLength(1);
+    expect(ui.sent('saveSettings')[0].settings.blankCustomUrls).toEqual(['https://custom.example/']);
+
+    ui.$('prevent-duplicates-never').value = 'docs.example.com';
+    ui.$('prevent-duplicates-never').dispatch('input');
+    ui.window.dispatch('pagehide');
+    await vi.advanceTimersByTimeAsync(500);
+    await settle();
+    expect(ui.sent('saveSettings')).toHaveLength(1);
   });
 });
 

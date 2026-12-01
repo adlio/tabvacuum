@@ -2,6 +2,8 @@
 // open. The page names no URL or tab: the background looks both up from the
 // tab this page runs in, and decides what Switch and Keep both do.
 
+import { isWebUrl } from './utils.js';
+
 export function startAsk({ document, browser, location = globalThis.location }) {
   const $ = id => document.getElementById(id);
   const form = $('ask-form');
@@ -34,7 +36,7 @@ export function startAsk({ document, browser, location = globalThis.location }) 
       const reply = await browser.runtime.sendMessage({ command: 'dupeAskChoice', choice });
       if (reply?.error) throw new Error(reply.error);
       // Keep both: replace the prompt with the page, leaving no prompt in history.
-      if (reply?.state === 'kept' && /^https?:\/\//i.test(reply.url ?? '')) { location.replace(reply.url); return; }
+      if (reply?.state === 'kept' && isWebUrl(reply.url)) { location.replace(reply.url); return; }
       showStatus(choice === 'switch' ? 'Switching…' : 'Opening the page…');
       form.hidden = true;
     } catch (err) {

@@ -16,6 +16,7 @@ jobs:
           node-version: '20'
           cache: 'npm'
       - run: npm ci
-      - run: npx vitest run
+      - run: npx eslint src/ test/ scripts/build.js vitest.config.js
+      - run: npx vitest run --coverage
       - run: node scripts/build.js
       - run: npx web-ext lint --source-dir dist/firefox/

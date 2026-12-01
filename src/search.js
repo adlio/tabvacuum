@@ -2,6 +2,12 @@ import {
   SOURCE_NAMES, composeSearchResults, differsFromDefault, normalizeSources, scopeSources, scopeSuggestions, scopeWord, startingSources,
 } from './search-sources-core.js';
 import { rankTabs } from './search-core.js';
+import {
+  acceptSources, andList, bookmarkPhrase, contentPhrase, describeClose, guessMac,
+  historyPhrase, idList, isContext, isTab, noExtras, plural, sameContentTabs, sameContext, tabLabel,
+} from './search-ui-format.js';
+import { createRowRenderer, el, groupOf } from './search-rows.js';
+import { BOOKMARK_PERMISSION } from './utils.js';
 
 const INIT_TYPE = 'tabvacuum:init';
 const MAX_TOKEN_LENGTH = 512;
@@ -9,96 +15,16 @@ const MAX_TOKEN_LENGTH = 512;
 // from winning by posting first; the backend decides which token is real.
 const MAX_INIT_ATTEMPTS = 16;
 const INIT_TIMEOUT_MS = 5000;
-const MAX_LISTED_SKIPS = 3;
 const MAX_SOURCE_QUERY = 256;
 const SOURCE_DELAY_MS = 250;
 // search: typing in the query. tabs: the tab menu, acting on the highlight.
 // select: checking several tabs to close together.
 const MODE_LABELS = { search: '', tabs: 'Tab menu', select: 'Select multiple' };
 const MOVES = { ArrowDown: 1, ArrowUp: -1, j: 1, k: -1 };
-
-const isContext = value => Boolean(value) && typeof value === 'object' && !value.error && Array.isArray(value.tabs);
-const plural = (count, word) => `${count} ${count === 1 ? word : `${word}s`}`;
-const idList = value => Array.isArray(value) ? value.filter(Number.isInteger) : [];
-const tabLabel = tab => tab.title || tab.url || 'Untitled tab';
-const isTab = result => Boolean(result) && (result.kind ?? 'tab') === 'tab';
-const whole = value => Number.isInteger(value) && value >= 0 ? value : 0;
-const noExtras = () => ({ query: '', bookmarks: [], history: [], content: [], coverage: {}, counts: { bookmarks: null, history: null } });
-const SOURCE_LABELS = { tabs: 'Tabs', bookmarks: 'Bookmarks', history: 'History', content: 'Contents' };
 const TIPS = {
   tabs: 'Tip: type @t to search only open tabs', bookmarks: 'Tip: type @b to search only bookmarks',
   history: 'Tip: type @h to search only history', content: 'Tip: type @c to search only page contents',
 };
-const BOOKMARK_PERMISSION = { permissions: ['bookmarks'] };
-
-function initial(tab) {
-  let host = '';
-  try { host = new URL(tab.url).hostname.replace(/^www\./, ''); } catch { /* Not a URL. */ }
-  const [char] = [...(host || tab.title || '')];
-  return char && /\p{L}/u.test(char) ? char.toUpperCase() : '';
-}
-
-// Only picks help wording, so a coarse, non-sensitive guess is enough.
-function guessMac(navigator) {
-  const platform = navigator?.userAgentData?.platform || navigator?.platform || '';
-  return /mac|iphone|ipad/i.test(platform);
-}
-
-// Backend replies are untrusted in shape: keep only well-formed entries for
-// the sources that were asked for. A failed request reads as unavailable.
-function acceptSources(response, wanted, query) {
-  const ok = Boolean(response) && typeof response === 'object' && !response.error;
-  const coverage = ok && response.coverage && typeof response.coverage === 'object' ? response.coverage : {};
-  const state = name => !wanted[name] ? { state: 'off' } : ok && coverage[name] && typeof coverage[name] === 'object' ? coverage[name] : { state: 'error' };
-  const bookmarks = wanted.bookmarks && ok && state('bookmarks').state === 'ready' && Array.isArray(response.bookmarks) ? response.bookmarks
-    .filter(item => typeof item?.url === 'string' && item.url && (typeof item.id === 'string' || Number.isInteger(item.id)))
-    .map(item => ({ id: String(item.id), url: item.url, title: typeof item.title === 'string' ? item.title : '',
-      path: typeof item.path === 'string' ? item.path : '', folders: Number.isInteger(item.folders) ? item.folders : 0 })) : [];
-  const raw = ok && response.counts && typeof response.counts === 'object' ? response.counts : {};
-  const count = value => (value && Number.isInteger(value.count) && value.count >= 0 ? value : null);
-  const marks = count(raw.bookmarks);
-  const visits = count(raw.history);
-  const counts = {
-    bookmarks: marks && { count: marks.count, limited: marks.limited === true },
-    history: visits && { count: visits.count, limited: visits.limited === true,
-      withBookmarks: Number.isInteger(visits.withBookmarks) && visits.withBookmarks >= 0 ? visits.withBookmarks : visits.count },
-  };
-  const history = wanted.history && ok && Array.isArray(response.history) ? response.history
-    .filter(item => typeof item?.url === 'string' && item.url)
-    .map(item => ({ url: item.url, title: typeof item.title === 'string' ? item.title : '', lastVisitTime: item.lastVisitTime })) : [];
-  // Without website access no snippet survives, whatever else the reply holds.
-  const content = wanted.content && ok && state('content').state !== 'permission' && Array.isArray(response.content) ? response.content
-    .filter(item => Number.isInteger(item?.tabId) && typeof item.snippet === 'string')
-    .map(item => ({ tabId: item.tabId, url: typeof item.url === 'string' ? item.url : '', snippet: item.snippet })) : [];
-  return { query, bookmarks, history, content, counts,
-    coverage: { bookmarks: state('bookmarks'), history: state('history'), content: state('content') } };
-}
-
-function bookmarkPhrase(coverage = {}) {
-  if (coverage.state === 'permission') return 'Bookmarks: access needed';
-  if (coverage.state === 'error') return 'Bookmarks: unavailable';
-  if (coverage.state === 'ready' && coverage.limited) return 'Bookmarks: best 50 matches';
-  return '';
-}
-
-function historyPhrase(coverage = {}) {
-  if (coverage.state === 'private') return 'History: not searched in private windows';
-  if (coverage.state === 'error') return 'History: unavailable';
-  if (coverage.state === 'ready' && coverage.limited) return 'History: latest 100 matches';
-  return '';
-}
-
-function contentPhrase(coverage = {}) {
-  if (coverage.state === 'permission') return 'Contents: website access needed';
-  if (coverage.state === 'error') return 'Contents: unavailable';
-  if (coverage.state !== 'ready') return '';
-  const parts = [`Contents: ${whole(coverage.searched)} of ${plural(whole(coverage.total), 'tab')} searched`, 'Main pages only'];
-  const skipped = whole(coverage.skipped);
-  const truncated = whole(coverage.truncated);
-  if (skipped) parts.push(`${skipped} skipped`);
-  if (truncated) parts.push(`${plural(truncated, 'long page')} partly searched`);
-  return parts.join(' · ');
-}
 
 /**
  * Runs the search UI. The session token stays in this closure: nothing is
@@ -112,9 +38,15 @@ export function startSearch({ document, window, browser }) {
   const message = $('message');
   const announcement = $('announcement');
   const modeIndicator = $('mode-indicator');
+  const pinFilterButton = $('pin-filter');
+  const filterBanner = $('filter-banner');
+  const filterBannerText = $('filter-banner-text');
+  const clearFilterButton = $('clear-filter');
   const selectButton = $('select-toggle');
   const closeButton = $('close-tabs');
   const sourceButtons = Object.fromEntries(SOURCE_NAMES.map(name => [name, $(`source-${name}`)]));
+  const sourceBadges = Object.fromEntries(SOURCE_NAMES.map(name => [name, $(`source-${name}-badge`)]));
+  const sourceCounts = Object.fromEntries(SOURCE_NAMES.map(name => [name, $(`source-${name}-count`)]));
   const saveButton = $('save-default');
   const toolbarControls = [...Object.values(sourceButtons), saveButton];
   const enableBookmarks = $('enable-bookmarks');
@@ -122,17 +54,41 @@ export function startSearch({ document, window, browser }) {
   const includeLine = $('include-line');
   const includeButton = $('include-sources');
   const chip = $('scope-chip');
+  const chipLabel = $('scope-chip-label');
   const chipRemove = $('scope-chip-remove');
   const scopeList = $('scope-list');
   const tip = $('tip');
   const sourceStatus = $('source-status');
+  const bookmarksAccess = $('bookmarks-access');
+  const contentAccess = $('content-access');
+  const historyPrivateNote = $('history-private-note');
+  const sourceAccess = $('source-access');
+  const listHeading = $('list-heading');
+  const listLabel = $('list-label');
+  const resultCount = $('result-count');
+  const selectionStatus = $('selection-status');
+  const selectHelp = $('select-help');
+  const enterLabels = [$('enter-search'), $('enter-tabs')];
+  const tabHintEls = [$('hint-close-tab'), $('hint-select-tabs')];
+  const modeHintEls = Object.fromEntries(Object.keys(MODE_LABELS).map(name => [name, $(`hints-${name}`)]));
+  const accessPanels = [bookmarksAccess, contentAccess, historyPrivateNote];
+  // Static ancestor panels for visibility checks; allocated once at init.
+  const holders = new Map([
+    [includeButton, [includeLine]],
+    [enableBookmarks, [bookmarksAccess, sourceAccess]],
+    [enableButton, [contentAccess, sourceAccess]],
+    [chipRemove, [chip]],
+    [clearFilterButton, [filterBanner]],
+  ]);
+  const focusableSourceControls = [pinFilterButton, clearFilterButton, saveButton, enableBookmarks, enableButton, includeButton, chipRemove];
   // Enter and Space belong to these natively.
-  const nativeControls = [selectButton, closeButton, ...toolbarControls, enableBookmarks, enableButton, includeButton, chipRemove];
+  const nativeControls = [pinFilterButton, clearFilterButton, selectButton, closeButton, ...toolbarControls, enableBookmarks, enableButton, includeButton, chipRemove];
   // Firefox gives a framed extension page no permissions API, so the
   // request can only start here where the API exists (R15).
   const permissionsApi = browser.permissions;
   const canRequest = typeof permissionsApi?.request === 'function';
   const embedded = window.parent !== window;
+  const rows = createRowRenderer({ document, list });
   const tried = new Set();
   // Checked tab IDs in select mode. Highlight (`selected`) is separate.
   const checked = new Set();
@@ -143,6 +99,9 @@ export function startSearch({ document, window, browser }) {
   // Starts from the saved default once the first context arrives (R15).
   const sources = { tabs: true, bookmarks: false, history: false, content: false };
   let sourcesChosen = false;
+  // Session-only persistent filter (T58): { query, sources } or null.
+  let pinnedFilter = null;
+  let pinnedApplied = false;
   // A scope word's chip: { entry, before } where before is what the row showed.
   let scope = null;
   // Backspace right after a conversion puts this text back (R15).
@@ -174,10 +133,6 @@ export function startSearch({ document, window, browser }) {
   let retired = false;
   let context;
   let results = [];
-  let rowEls = [];
-  let rowCloses = [];
-  // Rendered rows by result key, reused while their content is unchanged.
-  let rowCache = new Map();
   // Displayed position by result key for the current query. A list that
   // refreshes (after a close, a tab event, or a search handoff) keeps rows
   // where the user saw them, even when activation changes recency, so the
@@ -204,6 +159,7 @@ export function startSearch({ document, window, browser }) {
   let refreshVersion = 0;
   let announceTimer;
   let initTimer;
+  let stopLiveUpdates = () => {};
 
   const send = payload => browser.runtime.sendMessage(payload);
   const extrasOn = () => sources.bookmarks || sources.history || sources.content;
@@ -234,10 +190,8 @@ export function startSearch({ document, window, browser }) {
     const text = searchText();
     return token && (extrasOn() || counting()) && text.length <= MAX_SOURCE_QUERY ? text : '';
   };
-  // Content matches depend on which pages are open, not on focus times.
-  const contentKey = ctx => JSON.stringify(ctx.tabs.map(t => [t.id, t.url, t.title, t.status, t.discarded]));
-  const isRowClose = element => Boolean(element) && rowCloses.includes(element);
   const selectedKey = () => results[selected]?.key;
+  const isShown = element => Boolean(element) && !element.hidden && !(holders.get(element) ?? []).some(holder => holder.hidden);
 
   function showMessage(state, text) {
     message.dataset.state = state;
@@ -274,8 +228,7 @@ export function startSearch({ document, window, browser }) {
     if (!found.length || results.length || sourceBusy) return null;
     const names = { tabs: 'open tabs', bookmarks: 'bookmarks', history: 'history pages', content: 'page contents' };
     const on = SOURCE_NAMES.filter(name => sources[name]).map(name => names[name]).join(' or ');
-    const list = found.map(item => item.text);
-    const joined = list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0];
+    const joined = andList(found.map(item => item.text));
     const one = found.length === 1 && found[0].n === 1;
     return { names: found.map(item => item.name), text: `No ${on} match. ${joined} ${one ? 'does' : 'do'}.` };
   }
@@ -303,7 +256,7 @@ export function startSearch({ document, window, browser }) {
   }
 
   function showPlatform() {
-    $('select-help').textContent = 'Select multiple mode. Up and Down arrows, or J and K, move. ' +
+    selectHelp.textContent = 'Select multiple mode. Up and Down arrows, or J and K, move. ' +
       'Space or Enter toggles selection of the highlighted tab. ' +
       `A, or ${mac ? 'Command' : 'Control'} A, selects all listed tabs. ` +
       'X or Delete closes the selected tabs. M or Done returns to the tab menu. ' +
@@ -311,7 +264,6 @@ export function startSearch({ document, window, browser }) {
   }
 
   const extraNames = () => [sources.bookmarks && 'bookmarks', sources.history && 'history', sources.content && 'contents'].filter(Boolean);
-  const andList = list => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0] ?? '');
 
   function sourceText() {
     if (!context || !extrasOn()) return '';
@@ -331,8 +283,7 @@ export function startSearch({ document, window, browser }) {
   function countLabel(name) {
     if (sources[name] || name === 'content') return '';
     const found = offCounts().find(item => item.name === name);
-    if (!found) return '';
-    return found.label;
+    return found ? found.label : '';
   }
 
   // Each button's accessible description: never its name, never announced per keystroke.
@@ -347,38 +298,48 @@ export function startSearch({ document, window, browser }) {
   }
 
   const visibleToolbar = () => toolbarControls.filter(control => !control.hidden);
-  const rovingControl = () => { const list = visibleToolbar(); return list[Math.min(roving, list.length - 1)]; };
+  const rovingControl = () => { const controls = visibleToolbar(); return controls[Math.min(roving, controls.length - 1)]; };
+
+  const isMatchesPinned = () => Boolean(pinnedFilter) && pinnedFilter.query === searchText() &&
+    SOURCE_NAMES.every(name => Boolean(pinnedFilter.sources?.[name]) === Boolean(sources[name]));
 
   function paintSources() {
     const ready = Boolean(context);
     const locked = lockedScope();
+    const typed = searchText();
+    const matchesPinned = isMatchesPinned();
     // Enable actions show for a source the user asked for, by button or chip.
     const asked = name => needsAccess.has(name) || (locked && scopedNames().includes(name));
     for (const [name, button] of Object.entries(sourceButtons)) {
       const on = sources[name];
       button.setAttribute('aria-pressed', String(on));
       button.dataset.state = on ? 'on' : ready && !allowed(name) ? 'locked' : 'off';
-      $(`source-${name}-badge`).textContent = countLabel(name);
-      $(`source-${name}-count`).textContent = sourceDescription(name);
+      sourceBadges[name].textContent = countLabel(name);
+      sourceCounts[name].textContent = sourceDescription(name);
     }
     saveButton.hidden = !ready || locked || !differsFromDefault(sources, context.defaultSources);
+    pinFilterButton.hidden = !ready || locked || (!typed && !pinnedFilter);
+    pinFilterButton.setAttribute('aria-pressed', String(matchesPinned));
+    pinFilterButton.textContent = matchesPinned ? 'Pinned' : pinnedFilter && typed ? 'Update pin' : 'Pin filter';
+    filterBanner.hidden = !pinnedFilter;
+    filterBannerText.textContent = pinnedFilter ? `Pinned filter: ${pinnedFilter.query}` : '';
     // One tab stop in the toolbar, on the control last moved to.
     const stop = rovingControl();
     for (const control of toolbarControls) control.tabIndex = control === stop ? 0 : -1;
     chip.hidden = !scope;
-    $('scope-chip-label').textContent = scope?.entry.label ?? '';
+    chipLabel.textContent = scope?.entry.label ?? '';
     chipRemove.setAttribute('aria-label', scope ? `Remove filter: ${scope.entry.label.toLowerCase()}` : 'Remove filter');
-    $('bookmarks-access').hidden = !asked('bookmarks') || !ready || context.bookmarkPermission;
-    $('content-access').hidden = !asked('content') || !ready || context.contentPermission;
-    $('history-private-note').hidden = !asked('history') || !ready || !context.incognito;
-    $('source-access').hidden = ['bookmarks-access', 'content-access', 'history-private-note'].every(id => $(id).hidden);
+    bookmarksAccess.hidden = !asked('bookmarks') || !ready || context.bookmarkPermission;
+    contentAccess.hidden = !asked('content') || !ready || context.contentPermission;
+    historyPrivateNote.hidden = !asked('history') || !ready || !context.incognito;
+    sourceAccess.hidden = accessPanels.every(panel => panel.hidden);
     enableBookmarks.textContent = canRequest ? 'Allow bookmarks' : 'Enable in Settings';
-    $('list-heading').hidden = locked;
+    listHeading.hidden = locked;
     palette.dataset.locked = String(locked);
     // A control that hid under focus hands it back to the query.
     const focus = document.activeElement;
     // Only the source controls; mode changes own focus for the list and header buttons.
-    if ([saveButton, enableBookmarks, enableButton, includeButton, chipRemove].includes(focus) && !isShown(focus)) query.focus();
+    if (focusableSourceControls.includes(focus) && !isShown(focus)) query.focus();
     palette.dataset.sources = SOURCE_NAMES.filter(name => sources[name]).join(' ');
     const names = locked ? scopedNames().map(name => (name === 'content' ? 'contents' : name))
       : [sources.tabs && 'tabs', ...extraNames()].filter(Boolean);
@@ -388,23 +349,22 @@ export function startSearch({ document, window, browser }) {
     paintScopeList();
   }
 
-  // Whether a control is on screen: it and the panel holding it are shown.
-  const holders = () => new Map([[includeButton, [includeLine]], [enableBookmarks, [$('bookmarks-access'), $('source-access')]],
-    [enableButton, [$('content-access'), $('source-access')]], [chipRemove, [chip]]]);
-  const isShown = element => Boolean(element) && !element.hidden && !(holders().get(element) ?? []).some(holder => holder.hidden);
-
   // The @ list: a second popup for the combobox, wired only while open.
   function paintScopeList() {
     const options = scopeOpen ? scopeSuggestions(query.value.trim()) : [];
     scopeList.hidden = !options.length;
     scopeIndex = Math.max(0, Math.min(scopeIndex, options.length - 1));
     scopeList.replaceChildren(...options.map((entry, index) => {
-      const option = el('li', 'scope-option');
+      const option = el(document, 'li', 'scope-option');
       option.id = `scope-option-${index}`;
       option.setAttribute('role', 'option');
       option.setAttribute('aria-selected', String(index === scopeIndex));
       option.dataset.scope = entry.word;
-      option.append(el('kbd', 'scope-word', `@${entry.word}`), el('span', 'scope-short', `@${entry.short}`), el('span', 'scope-label', entry.label));
+      option.append(
+        el(document, 'kbd', 'scope-word', `@${entry.word}`),
+        el(document, 'span', 'scope-short', `@${entry.short}`),
+        el(document, 'span', 'scope-label', entry.label),
+      );
       return option;
     }));
     if (options.length) {
@@ -427,8 +387,11 @@ export function startSearch({ document, window, browser }) {
     return isTab(target) ? [target.tab.id] : [];
   }
 
+  const shownChecked = () => results.filter(result => isTab(result) && checked.has(result.tab.id)).length;
+
   function paint() {
     const selecting = mode === 'select';
+    const { rowEls, rowCloses } = rows;
     for (const [i, row] of rowEls.entries()) {
       const result = results[i];
       const isChecked = isTab(result) && checked.has(result.tab.id);
@@ -451,28 +414,28 @@ export function startSearch({ document, window, browser }) {
     const page = Boolean(target) && !isTab(target);
     palette.dataset.mode = mode;
     palette.dataset.target = page ? 'history' : 'tab';
-    for (const id of ['enter-search', 'enter-tabs']) $(id).textContent = page && target.openTabId === undefined ? 'Open page' : 'Switch';
+    const enterText = page && target.openTabId === undefined ? 'Open page' : 'Switch';
+    for (const label of enterLabels) label.textContent = enterText;
     // Without tab rows there is nothing to close or select (R15).
     const tabRows = results.some(isTab);
-    for (const id of ['hint-close-tab', 'hint-select-tabs']) $(id).hidden = !tabRows;
+    for (const hint of tabHintEls) hint.hidden = !tabRows;
     list.setAttribute('aria-multiselectable', String(selecting));
     list.setAttribute('aria-describedby', selecting ? 'select-help' : 'tabs-help');
-    for (const name of Object.keys(MODE_LABELS)) $(`hints-${name}`).hidden = name !== mode;
+    for (const [name, elNode] of Object.entries(modeHintEls)) elNode.hidden = name !== mode;
     modeIndicator.textContent = MODE_LABELS[mode];
     modeIndicator.hidden = mode === 'search';
-    $('selection-status').textContent = selecting
-      ? `${shownChecked()} of ${results.length} selected${hiddenHistory ? ' · Only open tabs can be selected' : ''}`
+    const checkedCount = shownChecked();
+    selectionStatus.textContent = selecting
+      ? `${checkedCount} of ${results.length} selected${hiddenHistory ? ' · Only open tabs can be selected' : ''}`
       : '';
     selectButton.textContent = selecting ? 'Done' : 'Select multiple';
     selectButton.hidden = !selecting && !tabRows;
     selectButton.setAttribute('aria-disabled', 'false');
     closeButton.hidden = !selecting;
-    closeButton.textContent = `Close ${plural(shownChecked(), 'tab')}`;
-    closeButton.setAttribute('aria-disabled', String(busy || !shownChecked()));
+    closeButton.textContent = `Close ${plural(checkedCount, 'tab')}`;
+    closeButton.setAttribute('aria-disabled', String(busy || !checkedCount));
     paintSources();
   }
-
-  const shownChecked = () => results.filter(result => isTab(result) && checked.has(result.tab.id)).length;
 
   function setMode(next) {
     if (next !== 'select') checked.clear();
@@ -495,112 +458,8 @@ export function startSearch({ document, window, browser }) {
     noHighlight = false;
     selected = results.length ? Math.max(0, Math.min(index, results.length - 1)) : -1;
     paint();
-    if (scroll) rowEls[selected]?.scrollIntoView({ block: 'nearest' });
+    if (scroll) rows.rowEls[selected]?.scrollIntoView({ block: 'nearest' });
   }
-
-  // Titles, URLs and snippets are untrusted: text only, never HTML, never fetched icons.
-  function el(tag, className, text) {
-    const element = document.createElement(tag);
-    element.className = className;
-    if (text !== undefined) element.textContent = text;
-    return element;
-  }
-
-  // Grid rows expose an option cell and an action cell. Open tabs get an
-  // independently keyboard-accessible close button there; history rows keep
-  // the cell empty so every row has the same two columns.
-  function row({ tab, matchType, kind, snippet, path, folders, openTabId }) {
-    // History and bookmark rows are pages: opened, never closed or selected.
-    const history = kind === 'history' || kind === 'bookmark';
-    const wrapper = el('div', kind === 'bookmark' ? 'result result-history result-bookmark' : history ? 'result result-history' : 'result');
-    wrapper.setAttribute('role', 'row');
-    const option = el('div', 'result-option');
-    option.setAttribute('role', 'gridcell');
-    option.setAttribute('aria-selected', 'false');
-    const letter = initial(tab);
-    const tile = el('span', letter ? 'tile' : 'tile tile-fallback', letter);
-    tile.setAttribute('aria-hidden', 'true');
-    const line = el('div', 'line');
-    line.append(el('span', 'title', tabLabel(tab)));
-    // The URL is always shown, so only a URL-only match needs explaining.
-    const badges = [];
-    if (kind === 'bookmark') badges.push(['Bookmark', 'badge badge-source badge-bookmark']);
-    else if (history) badges.push(['History', 'badge badge-source badge-history']);
-    if (history && openTabId !== undefined) badges.push(['Open', 'badge badge-open']);
-    if (!history) {
-      // Each row names its source once the list mixes sources (R15).
-      if (mixedList) badges.push(['Tab', 'badge badge-source badge-tab']);
-      if (bookmarkedIds.has(tab.id)) {
-        const star = el('span', 'star', '★');
-        star.setAttribute('aria-hidden', 'true');
-        line.append(star, el('span', 'sr-only', 'Bookmarked'));
-      }
-      if (matchType === 'url') badges.push(['URL match', 'badge badge-match']);
-      if (tab.windowId !== context.windowId) badges.push(['Other window', 'badge']);
-      if (tab.id === context.currentTabId) badges.push(['Current', 'badge']);
-    }
-    for (const [badge, className] of badges) line.append(el('span', className, badge));
-    const text = el('div', 'text');
-    text.append(line, el('div', 'url', tab.url || 'Address unavailable'));
-    if (kind === 'bookmark' && path) text.append(el('div', 'path', folders ? `${path} · +${plural(folders, 'folder')}` : path));
-    if (!history && typeof snippet === 'string' && snippet) text.append(el('div', 'snippet', snippet));
-    // Drawn first via CSS order; last in the DOM so row text stays title-first.
-    const box = el('span', 'check');
-    box.setAttribute('aria-hidden', 'true');
-    option.append(tile, text, box);
-    const actionCell = el('div', 'result-action');
-    actionCell.setAttribute('role', 'gridcell');
-    let close = null;
-    if (!history) {
-      // Reached by the dialog's own Tab order (active row only), never natively.
-      close = el('button', 'row-close');
-      close.type = 'button';
-      close.setAttribute('tabindex', '-1');
-      close.setAttribute('title', 'Close tab');
-      close.setAttribute('aria-label', `Close tab: ${tabLabel(tab)}`);
-      close.dataset.closeId = String(tab.id);
-      const icon = el('span', 'row-close-icon');
-      icon.setAttribute('aria-hidden', 'true');
-      close.append(icon);
-      actionCell.append(close);
-    }
-    wrapper.append(option, actionCell);
-    return { wrapper, option, close };
-  }
-
-  // Everything a row displays, so a changed title, URL, badge or snippet
-  // rebuilds that row and nothing else.
-  const rowSignature = ({ tab, matchType, kind, snippet, path, folders, openTabId }) => JSON.stringify([kind, matchType, tab.title, tab.url,
-    isTab({ kind }) ? snippet : '', tab.windowId !== context.windowId, tab.id === context.currentTabId,
-    isTab({ kind }) && bookmarkedIds.has(tab.id), path, folders, openTabId, isTab({ kind }) && mixedList]);
-
-  function place({ wrapper, option, close }, index) {
-    wrapper.setAttribute('aria-rowindex', String(index + 1));
-    option.id = `option-${index}`;
-    option.dataset.index = String(index);
-    if (close) close.id = `row-close-${index}`;
-  }
-
-  // Moves nodes only when the order changed: a moved node loses focus.
-  function setChildren(parent, children) {
-    const current = parent.children;
-    if (current.length === children.length && children.every((child, i) => current[i] === child)) return;
-    parent.replaceChildren(...children);
-  }
-
-  // Row groups carry their labels; the visible headings are decorative so
-  // they are never counted or navigated as rows.
-  function group(label) {
-    const element = el('div', 'result-group');
-    element.setAttribute('role', 'rowgroup');
-    element.setAttribute('aria-label', label);
-    const heading = el('div', 'group-heading', label);
-    heading.setAttribute('aria-hidden', 'true');
-    element.append(heading);
-    return { element, heading };
-  }
-  const groups = { tabs: group('Open tabs'), bookmarks: group('Bookmarks'), history: group('History') };
-  const groupOf = result => (isTab(result) ? 'tabs' : result.kind === 'bookmark' ? 'bookmarks' : 'history');
 
   // Open tabs always come first; content matches only for tabs still open.
   function compose() {
@@ -631,7 +490,7 @@ export function startSearch({ document, window, browser }) {
   function render(preserveKey, fallbackIndex = 0) {
     if (!context) return;
     // Rebuilding rows removes a focused row button; put focus back afterwards.
-    const focusedClose = isRowClose(document.activeElement) ? document.activeElement : null;
+    const focusedClose = rows.isRowClose(document.activeElement) ? document.activeElement : null;
     const focusedTabId = focusedClose ? Number(focusedClose.dataset.closeId) : undefined;
     const typed = Boolean(searchText());
     const all = lockedScope() ? [] : arrange(compose());
@@ -643,43 +502,18 @@ export function startSearch({ document, window, browser }) {
     mixedList = results.some(isTab) && results.some(result => !isTab(result));
     const shown = new Set(results.filter(isTab).map(result => result.tab.id));
     for (const id of checked) if (!shown.has(id) && !held?.checked.has(id)) checked.delete(id);
-    const rowsBy = { tabs: [], bookmarks: [], history: [] };
-    const cache = new Map();
-    rowEls = [];
-    rowCloses = [];
-    for (const [index, result] of results.entries()) {
-      const signature = rowSignature(result);
-      const kept = rowCache.get(result.key);
-      const entry = kept?.signature === signature ? kept : { ...row(result), signature };
-      place(entry, index);
-      cache.set(result.key, entry);
-      rowEls.push(entry.wrapper);
-      rowCloses.push(entry.close);
-      rowsBy[groupOf(result)].push(entry.wrapper);
-    }
-    rowCache = cache;
-    const tabCount = rowsBy.tabs.length;
-    const markCount = rowsBy.bookmarks.length;
-    const historyCount = rowsBy.history.length;
-    // A heading only when there is more than one group.
-    const mixed = [tabCount, markCount, historyCount].filter(Boolean).length > 1;
-    for (const [name, { element, heading }] of Object.entries(groups)) {
-      heading.hidden = name === 'tabs' && !mixed;
-      setChildren(element, [heading, ...rowsBy[name]]);
-    }
-    setChildren(list, Object.keys(groups).filter(name => rowsBy[name].length).map(name => groups[name].element));
+    const { tabCount, markCount, historyCount } = rows.renderRows({ results, context, bookmarkedIds, mixedList });
     list.setAttribute('aria-busy', 'false');
-    $('list-label').textContent = typed ? 'Matches' : 'Recent tabs';
-    const countText = [(tabCount || (!markCount && !historyCount)) && plural(tabCount, 'tab'),
+    listLabel.textContent = typed ? 'Matches' : 'Recent tabs';
+    resultCount.textContent = [(tabCount || (!markCount && !historyCount)) && plural(tabCount, 'tab'),
       markCount && plural(markCount, 'bookmark'), historyCount && `${historyCount} history`].filter(Boolean).join(' · ');
-    $('result-count').textContent = countText;
     showStatus();
     const kept = results.findIndex(result => result.key === preserveKey);
     if (noHighlight) { selected = -1; highlightCloseReady = false; paint(); } else select(kept === -1 ? fallbackIndex : kept);
     if (focusedClose) {
       const sameIndex = results.findIndex(result => isTab(result) && result.tab.id === focusedTabId);
       // Only our own close may carry X-button focus onto a different tab.
-      const nextClose = sameIndex >= 0 ? rowCloses[sameIndex] : closing ? rowCloses[selected] : null;
+      const nextClose = sameIndex >= 0 ? rows.rowCloses[sameIndex] : closing ? rows.rowCloses[selected] : null;
       (nextClose ?? (mode === 'search' ? query : list)).focus();
     }
     clearTimeout(announceTimer);
@@ -774,7 +608,7 @@ export function startSearch({ document, window, browser }) {
       if (!highlightCloseReady) pendingListKeys.length = 0;
     }
     const close = focusTabId === undefined ? null
-      : rowCloses.find(button => button && Number(button.dataset.closeId) === focusTabId);
+      : rows.rowCloses.find(button => button && Number(button.dataset.closeId) === focusTabId);
     if (close && document.activeElement === list) close.focus();
   }
 
@@ -896,18 +730,34 @@ export function startSearch({ document, window, browser }) {
 
   function setContext(raw) {
     const hints = raw.hints && typeof raw.hints === 'object' ? raw.hints : {};
+    const rawFilter = raw.pinnedFilter;
+    const normalizedFilter = rawFilter && typeof rawFilter === 'object' && typeof rawFilter.query === 'string' && rawFilter.query.trim()
+      ? { query: rawFilter.query.trim(), sources: normalizeSources(rawFilter.sources) } : null;
     const next = { ...raw, incognito: raw.incognito === true, contentPermission: raw.contentPermission === true,
       bookmarkPermission: raw.bookmarkPermission === true, bookmarked: idList(raw.bookmarked),
       defaultSources: raw.defaultSources && typeof raw.defaultSources === 'object' ? raw.defaultSources : { tabs: true },
-      hints: { tipsShown: Array.isArray(hints.tipsShown) ? hints.tipsShown : [] } };
+      hints: { tipsShown: Array.isArray(hints.tipsShown) ? hints.tipsShown : [] },
+      pinnedFilter: normalizedFilter };
     // Polling must not reset manual scroll or replace rows when nothing changed.
-    if (context && JSON.stringify(context) === JSON.stringify(next)) return;
+    if (sameContext(context, next)) return;
     const previous = results[selected];
-    const tabsChanged = !context || contentKey(context) !== contentKey(next);
+    const tabsChanged = !sameContentTabs(context, next);
     const first = !context;
     context = next;
+    pinnedFilter = next.pinnedFilter;
     bookmarkedIds = new Set(next.bookmarked);
     if (first) shownTips = new Set(next.hints.tipsShown);
+    let appliedPin = false;
+    if (first && !pinnedApplied) {
+      pinnedApplied = true;
+      if (pinnedFilter) {
+        query.value = pinnedFilter.query;
+        for (const name of SOURCE_NAMES) sources[name] = pinnedFilter.sources[name] && allowed(name);
+        keepOneSource();
+        sourcesChosen = true;
+        appliedPin = true;
+      }
+    }
     if (!sourcesChosen) {
       Object.assign(sources, startingSources(next.defaultSources, next));
       sourcesChosen = true;
@@ -935,7 +785,8 @@ export function startSearch({ document, window, browser }) {
     // A closed highlight falls to the row that took its place, not the top.
     // Only our own close may arm that replacement; an external change may not.
     if (closing) render(previous?.key, selected); else recompose(previous?.key);
-    if (dropped || (tabsChanged && !closing && sources.content)) scheduleSources();
+    if (appliedPin) scheduleSources(0);
+    else if (dropped || (tabsChanged && !closing && sources.content)) scheduleSources();
   }
 
   function toggle(index) {
@@ -952,13 +803,42 @@ export function startSearch({ document, window, browser }) {
     paint();
   }
 
+  function startLiveUpdates() {
+    stopLiveUpdates();
+    // Firefox exposes runtime but not tabs to embedded extension pages. Poll
+    // only this authorized UI there; never relay metadata through the host.
+    if (!browser.tabs?.onUpdated) {
+      let stopped = false;
+      let pollTimer;
+      const poll = async () => {
+        if (stopped || retired || !token) return;
+        if (document.visibilityState !== 'hidden') await refresh();
+        if (!stopped && !retired && token) pollTimer = window.setTimeout(poll, 1000);
+      };
+      pollTimer = window.setTimeout(poll, 1000);
+      stopLiveUpdates = () => { stopped = true; clearTimeout(pollTimer); };
+    } else {
+      const onChange = () => { refresh(); };
+      const onUpdated = (_id, changes) => { if ('title' in changes || 'url' in changes) refresh(); };
+      const events = ['onRemoved', 'onCreated', 'onAttached', 'onDetached']
+        .map(name => browser.tabs[name])
+        .filter(Boolean);
+      for (const event of events) event.addListener(onChange);
+      browser.tabs.onUpdated.addListener(onUpdated);
+      stopLiveUpdates = () => {
+        for (const event of events) event.removeListener?.(onChange);
+        browser.tabs.onUpdated.removeListener?.(onUpdated);
+      };
+    }
+  }
+
   async function tryToken(candidate) {
     if (token || retired || typeof candidate !== 'string' || !candidate || candidate.length > MAX_TOKEN_LENGTH) return;
     if (tried.has(candidate) || tried.size >= MAX_INIT_ATTEMPTS) return;
     tried.add(candidate);
     let next;
     try { next = await send({ command: 'getSearchContext', token: candidate }); } catch { /* Rejected below. */ }
-    if (token) return; // Another candidate already won; never replace it.
+    if (token || retired) return; // Another candidate already won; never replace it.
     if (!isContext(next)) {
       if (!embedded) showMessage('error', 'Could not load tabs. Close this window and reopen Search tabs.');
       return;
@@ -966,24 +846,10 @@ export function startSearch({ document, window, browser }) {
     token = candidate;
     clearTimeout(initTimer);
     const { restore, ...fresh } = next;
+    if (restore) pinnedApplied = true;
     setContext(fresh);
     if (restore) resumeHandoff(restore);
-    // Firefox exposes runtime but not tabs to embedded extension pages. Poll
-    // only this authorized UI there; never relay metadata through the host.
-    if (!browser.tabs?.onUpdated) {
-      const poll = async () => {
-        if (document.visibilityState !== 'hidden') await refresh();
-        window.setTimeout(poll, 1000);
-      };
-      window.setTimeout(poll, 1000);
-    } else {
-      for (const name of ['onRemoved', 'onCreated', 'onAttached', 'onDetached']) {
-        browser.tabs[name]?.addListener(() => { refresh(); });
-      }
-      browser.tabs.onUpdated.addListener((_id, changes) => {
-        if ('title' in changes || 'url' in changes) refresh();
-      });
-    }
+    startLiveUpdates();
   }
 
   async function refresh(afterClose = false) {
@@ -1012,13 +878,13 @@ export function startSearch({ document, window, browser }) {
   async function activate() {
     const target = results[selected];
     if (!token || !target || busy) return;
-    const history = !isTab(target);
+    const page = !isTab(target);
     busy = true;
     let response;
     try {
       response = await send(target.kind === 'bookmark'
         ? { command: 'activateBookmarkResult', token, bookmarkId: target.bookmarkId }
-        : history ? { command: 'activateHistoryResult', token, url: target.tab.url }
+        : page ? { command: 'activateHistoryResult', token, url: target.tab.url }
           : { command: 'activateSearchTab', token, tabId: target.tab.id });
       if (!response?.ok) throw new Error('Activation failed');
       // The backend switches or opens the page and closes this search surface.
@@ -1026,7 +892,7 @@ export function startSearch({ document, window, browser }) {
       // The background's own reason for a bookmark (e.g. deleted since it was listed).
       const reason = target.kind === 'bookmark' && typeof response?.error === 'string' && response.error.length <= 200 ? response.error : '';
       // Kept until the next query, source action or close, so a list refresh never hides it.
-      failure = reason ? `${reason} Choose another result.` : history
+      failure = reason ? `${reason} Choose another result.` : page
         ? 'That page could not be opened. Choose another result or reopen search.'
         : 'That tab could not be selected. Choose another result or reopen search.';
       await refresh();
@@ -1069,22 +935,34 @@ export function startSearch({ document, window, browser }) {
     announce('Saved as default.');
   }
 
-  function describeClose(tabIds, response, titles) {
-    const closed = idList(response.closedIds).length;
-    const skipped = Array.isArray(response.skipped) ? response.skipped.filter(s => Number.isInteger(s?.tabId)) : [];
-    const failed = idList(response.failedIds).length;
-    if (!skipped.length && !failed) return `Closed ${plural(closed, 'tab')}.`;
-    const parts = [`Closed ${closed} of ${plural(tabIds.length, 'tab')}.`];
-    if (skipped.length) {
-      const reasons = { pinned: 'pinned tab', audible: 'playing audio', 'last-tab': 'last tab in its window',
-        unavailable: 'no longer in this search', changed: 'changed while closing' };
-      const named = skipped.slice(0, MAX_LISTED_SKIPS).map(({ tabId, reason }) =>
-        `${titles.get(tabId) ?? 'A tab'} (${reasons[reason] || 'could not be closed'})`);
-      const more = skipped.length - named.length;
-      parts.push(`Skipped ${skipped.length}: ${named.join(', ')}${more ? `, and ${more} more` : ''}.`);
-    }
-    if (failed) parts.push(`${plural(failed, 'tab')} could not be closed.`);
-    return parts.join(' ');
+  async function togglePinFilter() {
+    if (!token || !context) return;
+    const typed = searchText();
+    const unpinning = isMatchesPinned() || (!typed && Boolean(pinnedFilter));
+    const filter = unpinning ? null : typed ? { query: typed, sources: { ...sources } } : null;
+    let response;
+    try { response = await send({ command: 'setSearchFilter', token, filter }); } catch { /* Reported below. */ }
+    if (response?.ok !== true) { showMessage('error', 'Could not update the pinned filter.'); return; }
+    pinnedFilter = response.pinnedFilter ?? null;
+    context = { ...context, pinnedFilter };
+    paintSources();
+    announce(pinnedFilter ? 'Filter pinned for this session.' : 'Pinned filter cleared.');
+  }
+
+  async function clearPinnedFilter() {
+    if (!token || !context) return;
+    let response;
+    try { response = await send({ command: 'setSearchFilter', token, filter: null }); } catch { /* Reported below. */ }
+    if (response?.ok !== true) { showMessage('error', 'Could not clear the pinned filter.'); return; }
+    pinnedFilter = null;
+    context = { ...context, pinnedFilter: null };
+    scope = null;
+    restoreLiteral = null;
+    query.value = '';
+    Object.assign(sources, startingSources(context.defaultSources, context));
+    onQueryInput();
+    query.focus();
+    announce('Filter cleared.');
   }
 
   // Where focus is, as the replacement for a closing host should restore it.
@@ -1092,7 +970,7 @@ export function startSearch({ document, window, browser }) {
     const focus = document.activeElement;
     if (focus === query) return { focus: 'query' };
     if (focus === closeButton) return { focus: 'close-tabs' };
-    if (isRowClose(focus)) return { focus: 'row-close', focusTabId: Number(focus.dataset.closeId) };
+    if (rows.isRowClose(focus)) return { focus: 'row-close', focusTabId: Number(focus.dataset.closeId) };
     return { focus: 'list' };
   }
 
@@ -1130,13 +1008,20 @@ export function startSearch({ document, window, browser }) {
 
   const displayedTabIds = () => [...displayOrder.keys()].filter(key => key.startsWith('tab:')).map(key => Number(key.slice(4)));
 
+  function cleanup() {
+    stopLiveUpdates();
+    clearTimeout(sourceTimer);
+    clearTimeout(announceTimer);
+    clearTimeout(initTimer);
+  }
+
   // The replacement search now owns the session and the outcome. Nothing
   // queued here may act, and this frame is about to be removed.
   function retire() {
     retired = true;
     token = undefined;
     pendingListKeys.length = 0;
-    clearTimeout(sourceTimer);
+    cleanup();
     sourceBusy = false;
     showMessage('notice', 'Search moved to another tab.');
   }
@@ -1173,7 +1058,7 @@ export function startSearch({ document, window, browser }) {
     // Never arm a row that merely took the place of one not yet listed.
     highlightCloseReady = highlight === undefined || selectedKey() === highlight;
     const rowFocus = focusTabId === undefined ? null
-      : rowCloses.find(close => close && Number(close.dataset.closeId) === focusTabId);
+      : rows.rowCloses.find(close => close && Number(close.dataset.closeId) === focusTabId);
     const control = state.focus === 'query' ? query : state.focus === 'close-tabs' && mode === 'select' ? closeButton : rowFocus;
     (control ?? (mode === 'search' ? query : list)).focus();
     if (mode !== 'search') announce(MODE_LABELS[mode]);
@@ -1245,10 +1130,10 @@ export function startSearch({ document, window, browser }) {
   function focusOrder() {
     const order = [query];
     if (results.length || mode !== 'search') order.push(list);
-    if (rowCloses[selected]) order.push(rowCloses[selected]);
+    if (rows.rowCloses[selected]) order.push(rows.rowCloses[selected]);
     if (!selectButton.hidden) order.push(selectButton);
     if (mode === 'select') order.push(closeButton);
-    for (const control of [includeButton, enableBookmarks, enableButton, chipRemove]) if (isShown(control)) order.push(control);
+    for (const control of [pinFilterButton, clearFilterButton, includeButton, enableBookmarks, enableButton, chipRemove]) if (isShown(control)) order.push(control);
     const stop = rovingControl();
     if (stop) order.push(stop);
     return order;
@@ -1460,7 +1345,7 @@ export function startSearch({ document, window, browser }) {
       return;
     }
     // Buttons and checkboxes handle Enter and Space natively; never act on a hidden highlight.
-    if (focus && (nativeControls.includes(focus) || isRowClose(focus))) {
+    if (focus && (nativeControls.includes(focus) || rows.isRowClose(focus))) {
       if (event.repeat && (key === 'Enter' || key === ' ')) event.preventDefault();
       return;
     }
@@ -1469,6 +1354,11 @@ export function startSearch({ document, window, browser }) {
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'hidden') recheckAccess();
+  });
+
+  window.addEventListener('pagehide', () => {
+    retired = true;
+    cleanup();
   });
 
   selectButton.addEventListener('click', () => {
@@ -1485,6 +1375,8 @@ export function startSearch({ document, window, browser }) {
     });
   }
   saveButton.addEventListener('click', saveDefault);
+  pinFilterButton.addEventListener('click', togglePinFilter);
+  clearFilterButton.addEventListener('click', clearPinnedFilter);
   enableButton.addEventListener('click', openSettings);
   enableBookmarks.addEventListener('click', requestBookmarks);
   includeButton.addEventListener('click', () => include());
@@ -1515,7 +1407,7 @@ export function startSearch({ document, window, browser }) {
 
   // Restore focus only if it was lost, never away from a focused control.
   window.addEventListener('focus', () => {
-    const controls = [query, list, ...nativeControls, ...rowCloses.filter(Boolean)];
+    const controls = [query, list, ...nativeControls, ...rows.rowCloses.filter(Boolean)];
     if (!controls.includes(document.activeElement)) (mode === 'search' ? query : list).focus();
     recheckAccess();
   });

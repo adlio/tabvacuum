@@ -1,6 +1,9 @@
 // Pure helpers for expanded search sources (history and open-page content).
 // No browser APIs here, so every rule is unit-testable.
 import { rankTabs } from './search-core.js';
+import { isWebUrl, mapLimit, withTimeout } from './utils.js';
+
+export { mapLimit, withTimeout };
 
 export const MAX_QUERY_CHARS = 256;
 export const HISTORY_LIMIT = 100;
@@ -263,7 +266,7 @@ export function contentSkipReason(tab, isSearchPage) {
   if (tab.discarded) return 'discarded';
   if (tab.status !== undefined && tab.status !== 'complete') return 'loading';
   if (tab.pendingUrl && tab.pendingUrl !== tab.url) return 'loading';
-  if (!/^https?:\/\//.test(tab.url ?? '') || isSearchPage(tab.url)) return 'unsupported';
+  if (!isWebUrl(tab.url) || isSearchPage(tab.url)) return 'unsupported';
   return undefined;
 }
 
@@ -273,25 +276,4 @@ export function readContentResult(value, snippetChars = CONTENT_LIMITS.snippetCh
   const snippet = typeof value.snippet === 'string' ? value.snippet.slice(0, snippetChars) : '';
   if (value.match && !snippet) return undefined;
   return { url: value.url, match: value.match, snippet: value.match ? snippet : '', truncated: value.truncated === true };
-}
-
-/** Runs fn over items with at most `limit` in flight; stops starting work once `signal` aborts. */
-export async function mapLimit(items, limit, fn, signal) {
-  const results = new Array(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length && !signal?.aborted) {
-      const index = next++;
-      results[index] = await fn(items[index], index);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
-}
-
-/** Rejects after ms; the timer is always cleared. */
-export function withTimeout(promise, ms, schedule = setTimeout, cancel = clearTimeout) {
-  let timer;
-  const timeout = new Promise((_, reject) => { timer = schedule(() => reject(new Error('Timed out.')), ms); });
-  return Promise.race([promise, timeout]).finally(() => cancel(timer));
 }

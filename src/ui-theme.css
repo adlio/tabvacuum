@@ -1,5 +1,10 @@
-/* Shared command surfaces; the separate Settings page keeps its own styling. */
-@import "common.css";
+/* Shared design tokens and base rules for all TabVacuum UI surfaces. */
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
 
 :root {
   color-scheme: light;
@@ -16,6 +21,7 @@
   --accent-soft: #f2f0fc;
   --danger: #b91c1c;
   --radius: 12px;
+  --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
@@ -38,9 +44,15 @@
 }
 
 body {
+  font-family: var(--font-family);
+  font-size: 13px;
   background: var(--background);
   color: var(--foreground);
   -webkit-font-smoothing: antialiased;
+}
+
+button {
+  cursor: pointer;
 }
 
 kbd {

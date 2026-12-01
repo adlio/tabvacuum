@@ -1,12 +1,13 @@
 {
   "name": "tabvacuum",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "private": true,
   "type": "module",
   "description": "Find tabs fast, sort them your way, and clear duplicates, stale tabs and blank pages. Built for keyboard control.",
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
     "test:firefox": "npm run build && npm run test:search:firefox",
     "test:chromium": "npm run build && npm run test:search:chromium",
     "test:browsers": "npm run build && npm run test:search:firefox && npm run test:search:chromium && npm run test:stale:firefox && npm run test:stale:chromium && npm run test:age:chromium && npm run test:feedback:firefox && npm run test:feedback:chromium",
@@ -21,13 +22,16 @@
     "test:feedback:chromium": "node scripts/test-action-feedback.mjs chromium",
     "build": "node scripts/build.js",
     "package": "npm run build && npm run package:firefox && npm run package:chrome",
-    "package:firefox": "web-ext build --source-dir dist/firefox/ --artifacts-dir artifacts/ --overwrite-dest",
+    "package:firefox": "web-ext build --source-dir dist/firefox/ --artifacts-dir artifacts/ --overwrite-dest --filename tabvacuum-firefox.zip",
     "package:chrome": "web-ext build --source-dir dist/chrome/ --artifacts-dir artifacts/ --overwrite-dest --filename tabvacuum-chrome.zip",
     "start": "npm run build && web-ext run --source-dir dist/firefox/",
     "start:chrome": "npm run build && web-ext run --source-dir dist/chrome/ --target chromium",
-    "lint": "web-ext lint --source-dir dist/firefox/"
+    "lint:js": "eslint src/ test/ scripts/build.js vitest.config.js",
+    "lint:ext": "web-ext lint --source-dir dist/firefox/",
+    "lint": "npm run lint:js && npm run lint:ext"
   },
   "devDependencies": {
+    "@vitest/coverage-v8": "^3.2.4",
     "chrome-webstore-upload-cli": "^3.5.0",
     "playwright": "1.58.2",
     "selenium-webdriver": "4.29.0",

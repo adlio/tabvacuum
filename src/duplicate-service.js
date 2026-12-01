@@ -8,9 +8,10 @@
 // records. Firefox runs one background for both contexts and keys by
 // tab.incognito. Nothing here is written while the feature is off.
 import {
-  DUPE_ALLOW_MS, DUPE_BURST_MS, DUPE_SETTLE_MS, DUPE_COMPLETE_GRACE_MS, DUPE_KEEP_MS, DUPE_NEW_TAB_CAP_MS, DUPE_STARTUP_QUIET_MS,
+  DUPE_ALLOW_MS, DUPE_BURST_MS, DUPE_COMPLETE_GRACE_MS, DUPE_KEEP_MS, DUPE_NEW_TAB_CAP_MS, DUPE_STARTUP_QUIET_MS,
   addAskEntry, askOutcome, authorizeAskMessage, dupeAction, dupeContextKey, dupeKey, isAskPageUrl, isStillNew, judgeNewTab, newTabRecord, noteTabUrl, settleDeadline,
-} from './core.js';
+} from './duplicate-core.js';
+import { serial } from './utils.js';
 
 export const DUPE_NOTICE_KEY = 'preventDuplicatesNoticeShown'; // storage.local: the first-switch notice was shown
 export const FIRST_SWITCH_MESSAGE = 'Switched to the tab that was already open, and closed the new copy. '
@@ -26,16 +27,6 @@ const spaceOf = incognito => (incognito === true ? 'private' : 'normal');
 const keyOf = space => `dupe.${space}`;
 // asking: tab id -> the Ask first prompt showing in that tab (not pruned by age; bounded by DUPE_ASK_MAX).
 const emptyStore = () => ({ tabs: {}, windows: {}, closed: [], allowed: [], quietUntil: 0, asking: {} });
-
-// Runs async functions one at a time, in call order. A failure does not block later calls.
-function serial() {
-  let tail = Promise.resolve();
-  return fn => {
-    const run = tail.then(fn, fn);
-    tail = run.catch(() => {});
-    return run;
-  };
-}
 
 function readStore(raw) {
   const store = emptyStore();
@@ -315,7 +306,10 @@ export function createDuplicateService(api, { now = () => Date.now(), notify = a
 
   function onRemoved(tabId) {
     return queue(async () => {
-      for (const [space, store] of stores) {
+      // Load from storage.session for owned spaces so an Ask prompt whose
+      // match closes after a service-worker restart still restores its page.
+      for (const space of owned) {
+        const store = await load(space);
         let changed = false;
         if (store.tabs[tabId]) { delete store.tabs[tabId]; changed = true; }
         if (store.asking[tabId]) { delete store.asking[tabId]; changed = true; }

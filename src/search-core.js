@@ -42,6 +42,7 @@ export function rankTabs(tabs, query, { currentTabId, recentLimit = 10 } = {}) {
   for (const tab of tabs) {
     const title = normalize(tab.title);
     const url = normalize(tab.url);
+    const groupTitle = tab.groupTitle ? normalize(tab.groupTitle) : '';
     const fields = new Set();
     let fuzzy = false;
     let cost = 0;
@@ -49,17 +50,21 @@ export function rankTabs(tabs, query, { currentTabId, recentLimit = 10 } = {}) {
     for (const term of terms) {
       const t = matchField(title, term);
       const u = matchField(url, term);
-      const useTitle = t && (!u || Number(t.fuzzy) < Number(u.fuzzy) ||
-        (t.fuzzy === u.fuzzy && t.cost <= u.cost));
-      const match = useTitle ? t : u;
+      const g = groupTitle ? matchField(groupTitle, term) : null;
+      const better = (a, b) => a && (!b || Number(a.fuzzy) < Number(b.fuzzy) ||
+        (a.fuzzy === b.fuzzy && a.cost <= b.cost));
+      let field = 'url';
+      let match = u;
+      if (better(t, match)) { field = 'title'; match = t; }
+      if (better(g, match) && !better(match, g)) { field = 'title'; match = g; }
       if (!match) { matched = false; break; }
-      fields.add(useTitle ? 'title' : 'url');
+      fields.add(field);
       fuzzy ||= match.fuzzy;
       cost += match.cost;
     }
     if (!matched) continue;
     const tier = title === text || url === text ? 0 :
-      title.includes(text) || url.includes(text) ? 1 : fuzzy ? 3 : 2;
+      title.includes(text) || url.includes(text) || (groupTitle && groupTitle.includes(text)) ? 1 : fuzzy ? 3 : 2;
     results.push({ tab, matchType: fields.size === 2 ? 'title+url' : [...fields][0], tier, cost });
   }
   // No currentTabId reference here: typed searches treat every tab identically.
