@@ -10,6 +10,8 @@ and the auto-generated GitHub release notes for each tag.
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-04
+
 ### Added
 - **Full-tab Settings redesign:** Settings now opens in its own dedicated browser
   tab (`options_ui.open_in_tab: true`) with a two-column sidebar layout
@@ -37,8 +39,13 @@ and the auto-generated GitHub release notes for each tag.
   GitHub Actions workflows to Node 22, and synced `README.md`.
 
 ### Fixed
+- **Search keyboard focus:** Pressing the Search shortcut when the address bar
+  or find bar has focus, while a page is still loading, or on pages that steal
+  focus now reliably opens Search with keyboard focus in the query box
+  ([#27], [#28]).
 - **Firefox blank Preferences panel:** Opening Settings in its own tab avoids
-  Firefox's blank inline `<inline-options-browser>` iframe bug in `about:addons`.
+  Firefox's blank inline `<inline-options-browser>` iframe bug in `about:addons`
+  ([#29]).
 
 ## [0.11.0] - 2026-12-01
 
@@ -303,7 +310,8 @@ and the auto-generated GitHub release notes for each tag.
   sort-tabs actions; frecency sort; ES-module background script; and the
   packaging scripts for Firefox and Chrome builds.
 
-[Unreleased]: https://github.com/adlio/tabvacuum/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/adlio/tabvacuum/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/adlio/tabvacuum/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/adlio/tabvacuum/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/adlio/tabvacuum/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/adlio/tabvacuum/compare/v0.9.0...v0.10.0
@@ -321,6 +329,9 @@ and the auto-generated GitHub release notes for each tag.
 [0.3.1]: https://github.com/adlio/tabvacuum/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/adlio/tabvacuum/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/adlio/tabvacuum/releases/tag/v0.2.0
+[#29]: https://github.com/adlio/tabvacuum/pull/29
+[#28]: https://github.com/adlio/tabvacuum/pull/28
+[#27]: https://github.com/adlio/tabvacuum/issues/27
 [#26]: https://github.com/adlio/tabvacuum/pull/26
 [#25]: https://github.com/adlio/tabvacuum/pull/25
 [#24]: https://github.com/adlio/tabvacuum/issues/24

@@ -58,6 +58,9 @@ To change a shortcut, open Chrome's Extensions page and choose Keyboard shortcut
 Support link (both stores)
 https://github.com/adlio/tabvacuum/issues
 
+Release notes (0.11.1)
+Opening Search with the keyboard shortcut now reliably puts focus in the query box even from the address bar, find bar, or still-loading pages. Settings now opens in its own full browser tab (fixing Firefox's blank inline Preferences panel) with a redesigned layout, integrated Bookmark and Page-contents access inside Tab Search, and clearer Duplicate Tabs options ("Ask before switching"). Live keyboard shortcuts now appear across Settings with inline shortcut editing on Firefox and a direct shortcuts link on Chrome. You can also configure the Sort tabs shortcut to sort immediately with your preferred order (defaulting to Frequent & recent) or open the Sort menu. No new permissions.
+
 Release notes (0.11.0)
 Added a Settings button in the toolbar menu and live counts on Close duplicates and Close blank tabs. URL sorting now groups http/https, uppercase hosts, and leading www. together. Sort tabs and Merge all windows now preserve tab groups, and Search shows group badges and matches group names. You can now pin a Search filter for the current session with one click and clear it anytime. History-based sorting now looks back up to 365 days safely, duplicate/blank/merge cleanup respects private windows and containers, and Settings uses unified light/dark styling. No new permissions.
 
