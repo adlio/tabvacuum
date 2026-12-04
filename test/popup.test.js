@@ -1149,4 +1149,12 @@ describe('popup settings button and live cleanup counts', () => {
     expect(ui.$('blank-count').textContent).toBe('1');
     expect(ui.$('blank-count').getAttribute('aria-label')).toBe('1 blank tab');
   });
+
+  it('expands the Sort submenu when opened via sort shortcut intent', async () => {
+    const ui = staleSetup({ consumeSortIntent: async () => ({ open: true }) });
+    await settle();
+    expect(ui.$('sort-options').hidden).toBe(false);
+    expect(ui.$('btn-sort').getAttribute('aria-expanded')).toBe('true');
+    expect(ui.document.activeElement).toBe(ui.$('sort-options').querySelector('button'));
+  });
 });

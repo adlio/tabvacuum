@@ -7,125 +7,507 @@
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
-  <h1>Aaron's Tab Vacuum Settings</h1>
-  <form id="settings-form">
-    <fieldset>
-      <legend>Tab Search</legend>
-      <label for="search-scope">Search in</label>
-      <select id="search-scope">
-        <option value="all">All windows</option>
-        <option value="current">Current window only</option>
-      </select>
-      <p>Search titles and URLs as you type. Empty searches show the 10 most recent tabs, with the current tab last.</p>
-      <fieldset id="search-default" class="search-default">
-        <legend>Search by default</legend>
-        <label><input type="checkbox" id="search-default-tabs"> Tabs</label>
-        <label><input type="checkbox" id="search-default-bookmarks"> Bookmarks</label>
-        <label><input type="checkbox" id="search-default-history"> History</label>
-        <button type="button" id="search-default-reset">Reset to Tabs only</button>
-        <p>The sources each new search starts with. Contents is always turned on for one search at a time. Bookmarks needs bookmark access below.</p>
-      </fieldset>
-    </fieldset>
-    <fieldset id="stale-fieldset">
-      <legend>Stale Tabs</legend>
-      <div class="stale-rule">
-        <label id="stale-rule-label" for="stale-value">Close tabs not used for</label>
-        <input type="number" id="stale-value" min="1" step="1" inputmode="numeric" required aria-describedby="stale-error">
-        <select id="stale-unit" aria-label="Time unit">
-          <option value="days" selected>days</option>
-          <option value="hours">hours</option>
-        </select>
+  <div class="shell">
+    <!-- Sticky Left Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-badge">
+          <img src="icons/brand.svg" width="20" height="20" alt="">
+        </div>
+        <div class="brand-text">
+          <div class="brand-name">Aaron's Tab Vacuum</div>
+          <div id="app-version" class="brand-version"></div>
+        </div>
       </div>
-      <p id="stale-error" class="field-error" hidden></p>
-      <label>
-        <input type="checkbox" id="stale-auto" aria-describedby="stale-auto-detail stale-warning">
-        Automatically close stale tabs
-      </label>
-      <p id="stale-auto-detail" class="help"></p>
-      <p id="stale-warning" class="help">Tabs are closed, not archived. Unsaved changes may be lost.</p>
-      <p class="help">Automatic cleanup checks once an hour, in normal windows only. Turning it on closes nothing right away: the first check is at the next hour. It always keeps each window's active tab (no matter how long since it was active), pinned tabs, tabs playing audio, the last tab in a window, and tabs whose age is unknown.</p>
-      <p class="help">A tab's age is measured from when you last used it. On Firefox that is the last time you viewed the tab; on Chrome it is the last time you selected (activated) it, so the clock starts when you switch to a tab, not when you leave it. A tab you switch away from can qualify once more than the threshold has passed.</p>
-      <p class="help">After a browser restart, cleanup waits for the next hourly check and does not catch up. After your device sleeps, at most one check runs when it wakes; missed hours are not replayed. To recover a closed tab, use your browser's Reopen Closed Tab.</p>
-      <p id="stale-message" class="field-error" aria-live="polite"></p>
-    </fieldset>
 
-    <fieldset>
-      <legend>Duplicate Detection</legend>
-      <label>
-        <input type="checkbox" id="ignore-fragments">
-        Ignore URL fragments (#...)
-      </label>
-      <label>
-        <input type="checkbox" id="ignore-query">
-        Ignore query parameters (?...)
-      </label>
-      <label>
-        <input type="checkbox" id="prevent-duplicates" aria-describedby="prevent-duplicates-help">
-        Prevent duplicate tabs
-      </label>
-      <p id="prevent-duplicates-help" class="help">When a new tab opens a page that is already open in this kind of window (and the same container), switch to the open tab and close the new one. Only new tabs are checked. A tab opened from its match (Duplicate Tab, or a link to the same page) is kept, and so is a page you reopen within a minute of it being closed, so Reopen Closed Tab (Ctrl+Shift+T, or Cmd+Shift+T on a Mac) undoes a switch.</p>
-      <label for="prevent-duplicates-mode">When it happens</label>
-      <select id="prevent-duplicates-mode" aria-describedby="prevent-duplicates-mode-help">
-        <option value="switch">Switch to the open tab</option>
-        <option value="ask">Ask first</option>
-      </select>
-      <p id="prevent-duplicates-mode-help" class="help">Ask first shows "Already open" in the new tab, with Switch and Keep both. Keep both loads the page and leaves the tab alone.</p>
-      <label for="prevent-duplicates-never">Never on these sites (one per line)</label>
-      <textarea id="prevent-duplicates-never" rows="3" aria-describedby="prevent-duplicates-never-help" placeholder="docs.example.com&#10;https://example.com/dashboard&#10;/^https:\/\/sso\./"></textarea>
-      <p id="prevent-duplicates-never-help" class="help">A line matches a page when the page's address starts with it, or when the line is the page's host name (such as docs.example.com). Write /pattern/ for a regular expression.</p>
-    </fieldset>
+      <nav class="side-nav" aria-label="Settings sections">
+        <a href="#sec-duplicates" data-nav="sec-duplicates" class="nav-item" aria-current="true">
+          <svg class="nav-icon" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+          Duplicate Tabs
+        </a>
+        <a href="#sec-stale" data-nav="sec-stale" class="nav-item">
+          <svg class="nav-icon" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          Stale Tabs
+        </a>
+        <a href="#sec-search" data-nav="sec-search" class="nav-item">
+          <svg class="nav-icon" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          Tab Search
+        </a>
+        <a href="#sec-sort" data-nav="sec-sort" class="nav-item">
+          <svg class="nav-icon" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M6 12h12M10 18h4"/></svg>
+          Tab Sorting
+        </a>
+        <a href="#sec-cleanup" data-nav="sec-cleanup" class="nav-item">
+          <svg class="nav-icon" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/></svg>
+          Protection &amp; Blank
+        </a>
+        <a href="#sec-shortcuts" data-nav="sec-shortcuts" class="nav-item">
+          <svg class="nav-icon" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="14" x="2" y="5" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 13h8"/></svg>
+          Keyboard Shortcuts
+        </a>
+      </nav>
 
-    <fieldset>
-      <legend>Protected Tabs</legend>
-      <label>
-        <input type="checkbox" id="skip-pinned" checked>
-        Skip pinned tabs
-      </label>
-      <label>
-        <input type="checkbox" id="skip-audible" checked>
-        Skip tabs playing audio
-      </label>
-    </fieldset>
+      <div class="side-footer">
+        <div class="side-shortcut">
+          <span>Open Search</span>
+          <span id="sidebar-search-sc" class="sc-keys"></span>
+        </div>
+        <div class="side-privacy">
+          <span class="dot-ok" aria-hidden="true"></span>
+          <span>Local-only · Auto-saved</span>
+        </div>
+      </div>
+    </aside>
 
-    <fieldset>
-      <legend>Blank Tab Detection</legend>
-      <label>
-        <input type="checkbox" id="blank-newtab" checked>
-        New / Empty / Home Tabs
-      </label>
-      <label>
-        <input type="checkbox" id="blank-welcome" checked>
-        Welcome / First Run Pages
-      </label>
-      <label>
-        <input type="checkbox" id="blank-search" checked>
-        Search Engine Home Pages
-      </label>
-      <label for="blank-custom">Additional URLs (one per line)</label>
-      <textarea id="blank-custom" rows="4" placeholder="https://example.com&#10;/^https?:\/\/intranet\.corp\.com\/?$/"></textarea>
-    </fieldset>
+    <!-- Main Settings Content -->
+    <main class="main">
+      <header class="page-header">
+        <div class="kicker">Preferences</div>
+        <h1>Aaron's Tab Vacuum Settings</h1>
+        <p class="page-lead">Configure duplicate prevention, stale-tab rules, tab search, and cleanup safeguards. Every change takes effect immediately.</p>
+      </header>
 
-    <div id="status" class="status"></div>
-  </form>
+      <form id="settings-form" class="sections">
+        <!-- 1. DUPLICATE TABS -->
+        <section id="sec-duplicates" class="section">
+          <div class="section-head">
+            <h2>Duplicate Tabs</h2>
+            <p>Stop duplicate tabs as they open and control how URLs are matched.</p>
+          </div>
 
-  <section id="content-permissions" aria-labelledby="content-permissions-heading">
-    <h2 id="content-permissions-heading">Page-content search</h2>
-    <p>Optional website access lets ATV read text from loaded tabs only when you turn on Contents in Search. Queries and page text are not saved or sent off your device. Sleeping tabs are never loaded.</p>
-    <p>Your browser keeps this permission across restarts. Contents starts off each time you open Search.</p>
-    <p>Website access: <strong id="content-access-state">Checking…</strong></p>
-    <button type="button" id="content-access-allow">Allow website access</button>
-    <button type="button" id="content-access-revoke">Remove website access</button>
-    <p id="content-access-message" role="status" aria-live="polite"></p>
-  </section>
+          <div class="card">
+            <div class="row stack">
+              <div class="row-split top">
+                <div class="row-copy">
+                  <label for="prevent-duplicates" class="row-title clickable">Prevent duplicate tabs</label>
+                  <p id="prevent-duplicates-help" class="row-desc">Catch newly opened copies in the same window type and container. Intentional copies (Duplicate Tab, same-page links, bulk opens, and Reopen Closed Tab) are left alone.</p>
+                </div>
+                <input type="checkbox" id="prevent-duplicates" class="tv-toggle" aria-describedby="prevent-duplicates-help">
+              </div>
 
-  <section id="bookmark-permissions" aria-labelledby="bookmark-permissions-heading">
-    <h2 id="bookmark-permissions-heading">Bookmark search</h2>
-    <p>Optional bookmark access lets Search list your bookmarks. Search only reads bookmarks; your browser's prompt also mentions changing them, because browsers offer no read-only bookmark access. Bookmarks and queries are not saved or sent off your device.</p>
-    <p>Bookmark access: <strong id="bookmark-access-state">Checking…</strong></p>
-    <button type="button" id="bookmark-access-allow">Allow bookmark access</button>
-    <button type="button" id="bookmark-access-revoke">Remove bookmark access</button>
-    <p id="bookmark-access-message" role="status" aria-live="polite"></p>
-  </section>
+              <div id="prevent-subpanel" class="subpanel">
+                <div class="subpanel-block">
+                  <label for="prevent-duplicates-mode" class="subpanel-label">When a duplicate opens</label>
+                  <select id="prevent-duplicates-mode" class="sr-only" aria-describedby="prevent-duplicates-mode-help">
+                    <option value="switch">Switch automatically</option>
+                    <option value="ask">Ask before switching</option>
+                  </select>
+                  <div class="radio-grid" role="radiogroup" aria-label="When a duplicate opens">
+                    <button type="button" data-mode="switch" role="radio" aria-checked="true" class="radio-card">
+                      <span class="radio-ring" aria-hidden="true"><span class="radio-dot"></span></span>
+                      <span class="radio-copy">
+                        <span class="radio-title">Switch automatically</span>
+                        <span class="radio-desc">Close the new tab and jump straight to the open copy.</span>
+                      </span>
+                    </button>
+                    <button type="button" data-mode="ask" role="radio" aria-checked="false" class="radio-card">
+                      <span class="radio-ring" aria-hidden="true"><span class="radio-dot"></span></span>
+                      <span class="radio-copy">
+                        <span class="radio-title">Ask before switching</span>
+                        <span class="radio-desc">Prompt to switch to the open tab or allow the duplicate on a case-by-case basis.</span>
+                      </span>
+                    </button>
+                  </div>
+                  <p id="prevent-duplicates-mode-help" class="sr-only">Ask before switching shows Already open in the new tab, with Switch and Keep both.</p>
+                </div>
+
+                <div class="subpanel-block divider-top">
+                  <div class="label-row">
+                    <label for="prevent-duplicates-never" class="subpanel-label">Never on these sites</label>
+                    <span id="never-count" class="rule-count">0 rules</span>
+                  </div>
+                  <div class="code-box">
+                    <div class="code-bar">
+                      <span>One per line:</span>
+                      <code>host.com</code>
+                      <span>·</span>
+                      <code>https://prefix</code>
+                      <span>·</span>
+                      <code>/regex/</code>
+                    </div>
+                    <textarea id="prevent-duplicates-never" rows="3" aria-describedby="prevent-duplicates-never-help" placeholder="docs.example.com&#10;https://example.com/dashboard&#10;/^https:\/\/sso\./"></textarea>
+                  </div>
+                  <p id="prevent-duplicates-never-help" class="row-desc">Matches when the page's address starts with a line, the line is the page's host name, or a /pattern/ regular expression.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="row stack">
+              <div class="row-copy">
+                <div class="micro-label">URL matching</div>
+                <p class="row-desc">Applies to both manual <strong>Close duplicate tabs</strong> and automatic prevention.</p>
+              </div>
+              <div class="sublist">
+                <label for="ignore-fragments" class="subrow clickable">
+                  <div class="subrow-copy">
+                    <div class="subrow-title">Ignore URL fragments</div>
+                    <div class="subrow-desc">Treat <code>#anchor</code> sections on the same page as duplicates</div>
+                  </div>
+                  <input type="checkbox" id="ignore-fragments" class="tv-toggle">
+                </label>
+                <label for="ignore-query" class="subrow clickable">
+                  <div class="subrow-copy">
+                    <div class="subrow-title">Ignore query parameters</div>
+                    <div class="subrow-desc">Treat <code>?query=…</code> variants on the same path as duplicates</div>
+                  </div>
+                  <input type="checkbox" id="ignore-query" class="tv-toggle">
+                </label>
+              </div>
+            </div>
+
+            <div data-sc-inline="close-duplicates" data-sc-desc="Close duplicate tabs from any window" class="sc-inline-row"></div>
+          </div>
+        </section>
+
+        <!-- 2. STALE TABS -->
+        <section id="sec-stale" class="section">
+          <div class="section-head">
+            <h2>Stale Tabs</h2>
+            <p>Set how long untouched tabs stick around before manual or hourly cleanup.</p>
+          </div>
+
+          <fieldset id="stale-fieldset" class="card fieldset-reset">
+            <legend class="sr-only">Stale Tabs</legend>
+
+            <div class="row">
+              <div class="row-split">
+                <div class="row-copy">
+                  <label id="stale-rule-label" for="stale-value" class="row-title">Close tabs not used for</label>
+                  <p class="row-desc">Shared by the Stale Tabs review panel and automatic cleanup.</p>
+                </div>
+
+                <div class="stale-controls">
+                  <div class="stepper">
+                    <button type="button" id="stale-dec" class="stepper-btn" aria-label="Decrease">−</button>
+                    <input type="number" id="stale-value" min="1" step="1" inputmode="numeric" required aria-describedby="stale-error">
+                    <button type="button" id="stale-inc" class="stepper-btn" aria-label="Increase">+</button>
+                  </div>
+
+                  <select id="stale-unit" class="sr-only" aria-label="Time unit">
+                    <option value="days" selected>days</option>
+                    <option value="hours">hours</option>
+                  </select>
+                  <div class="segmented" role="group" aria-label="Time unit">
+                    <button type="button" data-seg="unit" data-val="days" aria-pressed="true" class="seg-btn">days</button>
+                    <button type="button" data-seg="unit" data-val="hours" aria-pressed="false" class="seg-btn">hours</button>
+                  </div>
+                </div>
+              </div>
+              <p id="stale-error" class="field-error" hidden></p>
+            </div>
+
+            <div class="row stack">
+              <div class="row-split top">
+                <div class="row-copy">
+                  <label for="stale-auto" class="row-title clickable">Automatically close stale tabs</label>
+                  <p class="row-desc">Checks hourly in normal windows only. Always preserves each window's active tab, pinned tabs, audio-playing tabs, and the last tab in a window.</p>
+                </div>
+                <input type="checkbox" id="stale-auto" class="tv-toggle" aria-describedby="stale-auto-detail stale-warning">
+              </div>
+
+              <div class="callout">
+                <span id="stale-dot" class="callout-dot" aria-hidden="true"></span>
+                <div class="callout-copy">
+                  <p id="stale-auto-detail" class="callout-title"></p>
+                  <p id="stale-warning" class="callout-sub">Tabs are closed, not archived. Unsaved changes may be lost.</p>
+                </div>
+              </div>
+
+              <p id="stale-message" class="field-error" aria-live="polite"></p>
+
+              <details class="disclosure">
+                <summary>
+                  <svg class="chev" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                  How timing, restarts, and recovery work
+                </summary>
+                <div class="info-grid">
+                  <div class="info-tile">
+                    <div class="info-title">Age basis</div>
+                    <p>Firefox measures from when you last viewed a tab; Chrome measures from when you last activated it. Tabs with unknown age stay open.</p>
+                  </div>
+                  <div class="info-tile">
+                    <div class="info-title">Sleep &amp; restart</div>
+                    <p>After a restart, cleanup waits for the next hourly check. After sleep, at most one check runs when your device wakes.</p>
+                  </div>
+                  <div class="info-tile">
+                    <div class="info-title">Recovery</div>
+                    <p>To bring back a closed page, use your browser's Reopen Closed Tab command.</p>
+                  </div>
+                </div>
+              </details>
+            </div>
+
+            <div data-sc-inline="close-stale" data-sc-desc="Open the Stale Tabs review panel" class="sc-inline-row"></div>
+          </fieldset>
+        </section>
+
+        <!-- 3. TAB SEARCH -->
+        <section id="sec-search" class="section">
+          <div class="section-head">
+            <h2>Tab Search</h2>
+            <p>Control which windows and sources load when you open Search.</p>
+          </div>
+
+          <div class="card">
+            <div class="row">
+              <div class="row-split">
+                <div class="row-copy">
+                  <label for="search-scope" class="row-title">Window scope</label>
+                  <p class="row-desc">Empty queries show your 10 most recent tabs, with the current tab last.</p>
+                </div>
+                <select id="search-scope" class="sr-only">
+                  <option value="all">All windows</option>
+                  <option value="current">Current window only</option>
+                </select>
+                <div class="segmented" role="group" aria-label="Window scope">
+                  <button type="button" data-seg="scope" data-val="all" aria-pressed="true" class="seg-btn">All windows</button>
+                  <button type="button" data-seg="scope" data-val="current" aria-pressed="false" class="seg-btn">Current window</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="search-default" class="row stack">
+              <div class="row-copy">
+                <div class="row-title">Search sources</div>
+                <p class="row-desc">Choose which sources start on in Search and manage optional local-only access.</p>
+              </div>
+
+              <div class="sublist">
+                <!-- Tabs -->
+                <label for="search-default-tabs" class="subrow clickable">
+                  <div class="subrow-leading">
+                    <svg class="row-icon" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="14" x="3" y="5" rx="2"/><path d="M3 10h18"/></svg>
+                    <div class="subrow-copy">
+                      <div class="subrow-title">Tabs</div>
+                      <div class="subrow-desc">Open tabs across your windows</div>
+                    </div>
+                  </div>
+                  <input type="checkbox" id="search-default-tabs" class="tv-toggle">
+                </label>
+
+                <!-- Bookmarks + Integrated Permission Control -->
+                <div id="bookmark-permissions" class="subrow perm-row">
+                  <div class="subrow-leading">
+                    <svg class="row-icon" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
+                    <div class="subrow-copy">
+                      <div class="subrow-title-line">
+                        <label for="search-default-bookmarks" class="subrow-title clickable">Bookmarks</label>
+                        <span class="perm-pill"><span class="perm-dot" aria-hidden="true"></span><strong id="bookmark-access-state">Checking…</strong></span>
+                      </div>
+                      <div class="subrow-desc">Read-only on demand; never modified, indexed, or sent off your device</div>
+                      <p id="bookmark-access-message" class="perm-message" role="status" aria-live="polite"></p>
+                    </div>
+                  </div>
+                  <div class="perm-actions">
+                    <button type="button" id="bookmark-access-allow" class="btn-primary">Allow access</button>
+                    <button type="button" id="bookmark-access-revoke" class="btn-danger-ghost">Remove</button>
+                    <input type="checkbox" id="search-default-bookmarks" class="tv-toggle" aria-label="Include Bookmarks by default">
+                  </div>
+                </div>
+
+                <!-- History -->
+                <label for="search-default-history" class="subrow clickable">
+                  <div class="subrow-leading">
+                    <svg class="row-icon" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+                    <div class="subrow-copy">
+                      <div class="subrow-title">History</div>
+                      <div class="subrow-desc">Previously visited pages (normal windows only)</div>
+                    </div>
+                  </div>
+                  <input type="checkbox" id="search-default-history" class="tv-toggle">
+                </label>
+
+                <!-- Page Contents + Integrated Permission Control -->
+                <div id="content-permissions" class="subrow perm-row perm-row-muted">
+                  <div class="subrow-leading">
+                    <svg class="row-icon" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" x2="8" y1="13" y2="13"/><line x1="16" x2="8" y1="17" y2="17"/></svg>
+                    <div class="subrow-copy">
+                      <div class="subrow-title-line">
+                        <span class="subrow-title">Page contents</span>
+                        <span class="perm-pill"><span class="perm-dot" aria-hidden="true"></span><strong id="content-access-state">Checking…</strong></span>
+                      </div>
+                      <div class="subrow-desc">Text inside loaded tabs · always off until turned on per search; sleeping tabs stay asleep</div>
+                      <p id="content-access-message" class="perm-message" role="status" aria-live="polite"></p>
+                    </div>
+                  </div>
+                  <div class="perm-actions">
+                    <button type="button" id="content-access-allow" class="btn-primary">Allow websites</button>
+                    <button type="button" id="content-access-revoke" class="btn-danger-ghost">Remove access</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div data-sc-inline="search-tabs" data-sc-desc="Open Tab Search from any page" class="sc-inline-row"></div>
+          </div>
+        </section>
+
+        <!-- 4. TAB SORTING -->
+        <section id="sec-sort" class="section">
+          <div class="section-head">
+            <h2>Tab Sorting</h2>
+            <p>Choose what the Sort tabs shortcut does and set your preferred default order.</p>
+          </div>
+
+          <div class="card">
+            <div class="row stack">
+              <div class="subpanel-block">
+                <label for="sort-shortcut-mode" class="row-title">When Sort tabs shortcut is pressed</label>
+                <select id="sort-shortcut-mode" class="sr-only">
+                  <option value="sort">Sort immediately</option>
+                  <option value="menu">Open sort menu</option>
+                </select>
+                <div class="radio-grid" role="radiogroup" aria-label="When Sort tabs shortcut is pressed">
+                  <button type="button" data-sort-mode="sort" role="radio" aria-checked="true" class="radio-card">
+                    <span class="radio-ring" aria-hidden="true"><span class="radio-dot"></span></span>
+                    <span class="radio-copy">
+                      <span class="radio-title">Sort immediately</span>
+                      <span class="radio-desc">Sort the current window right away using your default order below.</span>
+                    </span>
+                  </button>
+                  <button type="button" data-sort-mode="menu" role="radio" aria-checked="false" class="radio-card">
+                    <span class="radio-ring" aria-hidden="true"><span class="radio-dot"></span></span>
+                    <span class="radio-copy">
+                      <span class="radio-title">Open sort menu</span>
+                      <span class="radio-desc">Open the toolbar menu straight to Sort Tabs so you can choose an order each time.</span>
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div id="sort-subpanel" class="subpanel">
+                <div class="row-split">
+                  <div class="row-copy">
+                    <label for="sort-criteria" class="subpanel-label">Default sort order</label>
+                    <p class="row-desc">Pinned tabs stay in place and tab groups stay together.</p>
+                  </div>
+                  <select id="sort-criteria" class="styled-select">
+                    <option value="frecency" selected>Frequent &amp; recent</option>
+                    <option value="url">URL</option>
+                    <option value="title">Title</option>
+                    <option value="lastAccessed">Last accessed</option>
+                    <option value="visitCount">Most visited</option>
+                  </select>
+                </div>
+
+                <div class="row-split divider-top">
+                  <div class="row-copy">
+                    <label for="sort-direction" class="subpanel-label">Direction</label>
+                    <p class="row-desc">Choose descending (most frequent / Z → A) or ascending (A → Z / oldest first).</p>
+                  </div>
+                  <select id="sort-direction" class="sr-only">
+                    <option value="desc" selected>Descending</option>
+                    <option value="asc">Ascending</option>
+                  </select>
+                  <div class="segmented" role="group" aria-label="Sort direction">
+                    <button type="button" data-seg="sortdir" data-val="desc" aria-pressed="true" class="seg-btn">Descending</button>
+                    <button type="button" data-seg="sortdir" data-val="asc" aria-pressed="false" class="seg-btn">Ascending</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div data-sc-inline="sort-tabs" data-sc-desc="Sort tabs or open the sort menu" class="sc-inline-row"></div>
+          </div>
+        </section>
+
+        <!-- 5. PROTECTION & BLANK TABS -->
+        <section id="sec-cleanup" class="section">
+          <div class="section-head">
+            <h2>Protection &amp; Blank Tabs</h2>
+            <p>Manual cleanup safeguards and which empty pages count as blank.</p>
+          </div>
+
+          <div class="card">
+            <label for="skip-pinned" class="row row-split clickable">
+              <div class="row-copy">
+                <div class="row-title">Skip pinned tabs</div>
+                <p class="row-desc">Never close pinned tabs during duplicate, stale, or blank cleanup.</p>
+              </div>
+              <input type="checkbox" id="skip-pinned" class="tv-toggle" checked>
+            </label>
+
+            <label for="skip-audible" class="row row-split clickable">
+              <div class="row-copy">
+                <div class="row-title">Skip tabs playing audio</div>
+                <p class="row-desc">Protect active calls, podcasts, and media tabs.</p>
+              </div>
+              <input type="checkbox" id="skip-audible" class="tv-toggle" checked>
+            </label>
+
+            <div class="row stack">
+              <div class="row-copy">
+                <div class="row-title">Blank tab categories</div>
+                <p class="row-desc">Selected categories are removed by Close blank tabs.</p>
+              </div>
+
+              <div class="sublist">
+                <label for="blank-newtab" class="subrow clickable">
+                  <div class="subrow-copy">
+                    <div class="subrow-title">New &amp; empty tabs</div>
+                    <div class="subrow-desc">about:newtab, about:blank, homepages</div>
+                  </div>
+                  <input type="checkbox" id="blank-newtab" class="tv-toggle" checked>
+                </label>
+
+                <label for="blank-welcome" class="subrow clickable">
+                  <div class="subrow-copy">
+                    <div class="subrow-title">Welcome &amp; first-run pages</div>
+                    <div class="subrow-desc">Browser onboarding and what's-new tabs</div>
+                  </div>
+                  <input type="checkbox" id="blank-welcome" class="tv-toggle" checked>
+                </label>
+
+                <label for="blank-search" class="subrow clickable">
+                  <div class="subrow-copy">
+                    <div class="subrow-title">Search engine homepages</div>
+                    <div class="subrow-desc">Empty search portals with no query</div>
+                  </div>
+                  <input type="checkbox" id="blank-search" class="tv-toggle" checked>
+                </label>
+              </div>
+
+              <div class="subpanel-block">
+                <div class="label-row">
+                  <label for="blank-custom" class="subpanel-label">Additional blank URLs</label>
+                  <span id="blank-count" class="rule-count">0 rules</span>
+                </div>
+                <div class="code-box">
+                  <textarea id="blank-custom" rows="3" placeholder="https://example.com&#10;/^https?:\/\/intranet\.corp\.com\/?$/"></textarea>
+                </div>
+              </div>
+            </div>
+
+            <div data-sc-inline="close-blank" data-sc-desc="Close blank tabs in the current window" class="sc-inline-row"></div>
+          </div>
+        </section>
+      </form>
+
+      <!-- 5. KEYBOARD SHORTCUTS -->
+      <section id="sec-shortcuts" class="section">
+        <div class="section-head">
+          <h2>Keyboard Shortcuts</h2>
+          <p id="sc-subtitle">All extension shortcuts in one place.</p>
+        </div>
+
+        <div class="card">
+          <div id="sc-chrome-bar" class="chrome-bar" hidden>
+            <span>Chrome manages extension shortcuts on its own shortcuts page.</span>
+            <button type="button" id="sc-open-chrome" class="btn-primary">Change in Chrome ↗</button>
+          </div>
+          <div class="sc-table-head">
+            <span>Action</span>
+            <span>Keyboard shortcut</span>
+          </div>
+          <div id="sc-list" class="sc-table"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Floating monochrome save toast -->
+  <div id="status" class="status" role="status" aria-live="polite"></div>
+
   <script src="browser-polyfill.js"></script>
   <script type="module" src="options.js"></script>
   <script type="module" src="content-permissions.js"></script>

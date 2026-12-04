@@ -7,16 +7,16 @@ Aaron's Tab Vacuum (ATV) is a browser extension for power-user tab management. F
 
 ## Features
 
-- **Search tabs** — fuzzy search across all your open tabs by title or URL, with exact matches ranked first. Arrow keys to highlight, Enter to switch, Escape to dismiss. An empty query shows your 10 most recently used tabs. Search can also look in your bookmarks, your browsing history, or the text of pages you already have open.
-- **Close duplicate tabs** — find tabs that share a URL and close the extras, across every window.
-- **Prevent duplicate tabs** (opt-in) — stop a duplicate from opening in the first place: switch straight to the tab that's already open, or ask first.
-- **Merge all windows** — pull every tab into your current window.
-- **Sort tabs** — by URL, title, last accessed, visit count, or Frequent & recent (visit frequency combined with recency), in either direction.
+- **Search tabs** — fuzzy search across all your open tabs by title, URL, or tab group name, with exact matches ranked first. Arrow keys to highlight, Enter to switch, Escape to dismiss. An empty query shows your 10 most recently used tabs. Pin a search filter to keep it across reopenings for the current session, or search your bookmarks, browsing history, and loaded page text.
+- **Close duplicate tabs** — find tabs that share a URL and close the extras, across every window (with a live count badge in the toolbar menu).
+- **Prevent duplicate tabs** (opt-in) — stop a duplicate from opening in the first place: switch straight to the tab that's already open, or ask before switching.
+- **Merge all windows** — pull every tab into your current window while preserving tab groups.
+- **Sort tabs** — by domain-normalized URL (grouping `http`/`https`, case, and `www.` together), title, last accessed, visit count, or Frequent & recent (visit frequency combined with recency), in either direction, while keeping tab groups contiguous.
 - **Close stale tabs** — review tabs you haven't touched in a while and close them, or opt in to automatic hourly cleanup.
-- **Close blank tabs** — clear out new-tab pages, welcome pages, and search engine homepages.
+- **Close blank tabs** — clear out new-tab pages, welcome pages, and search engine homepages (with a live count badge in the toolbar menu).
 - **Toggle vertical tabs** (Firefox only) — flip Firefox's tab bar between the horizontal strip and the native vertical sidebar with one keystroke.
 
-Every action is available from the toolbar popup, the tab right-click menu, and keyboard shortcuts. Actions report what happened through a system notification, or inline in the popup if it's still open.
+Every action is available from the toolbar popup (which also includes a direct **Settings** button), the tab right-click menu, and keyboard shortcuts. Actions report what happened through a system notification, or inline in the popup if it's still open.
 
 ## Install
 
@@ -108,15 +108,13 @@ See [`docs/design.md`](docs/design.md#duplicate-tab-prevention-r14-issue-20) for
 
 ## Settings
 
-Open from your browser's extension settings page (Aaron's Tab Vacuum → Preferences/Options).
+Open from the **Settings** button in the toolbar menu, or from your browser's extension settings page (Aaron's Tab Vacuum → Preferences/Options). Settings opens in its own full tab.
 
-- Tab search scope (all windows or current window only) and **Search by default** (the sources each new search starts with)
-- Bookmark access and website access for search, each with a button to allow or remove it
-- Stale tab threshold (default: 7 days) and automatic cleanup
-- Duplicate-detection URL normalization (ignore fragments, ignore query parameters)
-- Prevent duplicate tabs: on/off, Switch vs. Ask first, and the never-list
-- Protected-tab behavior (skip pinned, skip audio-playing)
-- Blank-tab categories to detect, plus your own additional URLs/patterns
+- **Duplicate Tabs:** prevent duplicate tabs (Switch automatically or Ask before switching, plus a never-list) and shared URL-matching rules (ignore fragments, ignore query parameters)
+- **Stale Tabs:** inactivity threshold (default: 7 days) and optional hourly automatic cleanup
+- **Tab Search:** window scope, default search sources, and inline optional access for bookmarks and page contents
+- **Protection & Blank Tabs:** skip pinned or audio-playing tabs, blank-tab categories, and custom URLs/patterns
+- **Keyboard Shortcuts:** live display of every binding, with inline shortcut editing on Firefox and a direct link to Chrome's shortcuts page on Chrome
 
 ## Permissions and privacy
 

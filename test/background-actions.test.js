@@ -686,4 +686,22 @@ describe('bounded history sorting, context isolation, menus, and safe replies', 
     const reply = await send({ command: 'dupeAskInfo' }, { id: EXT, url: `${BASE}ask.html`, tab: { id: 1, windowId: 1, incognito: false } }).replied;
     expect(reply).toEqual({ state: 'lost' });
   });
+
+  it('opens the popup sort menu via session intent when sortShortcutMode is menu', async () => {
+    await send({ command: 'saveSettings', settings: { sortShortcutMode: 'menu' } }).replied;
+    await listeners.command('sort-tabs', { id: 1, windowId: 1 });
+    expect(api.action.openPopup).toHaveBeenCalledWith({ windowId: 1 });
+
+    // First consume returns open: true for window 1; wrong window ignores it; second consume is false.
+    expect(await send({ command: 'consumeSortIntent', windowId: 99 }).replied).toEqual({ open: false });
+    expect(await send({ command: 'consumeSortIntent', windowId: 1 }).replied).toEqual({ open: true });
+    expect(await send({ command: 'consumeSortIntent', windowId: 1 }).replied).toEqual({ open: false });
+
+    // Falls back to notification when openPopup rejects.
+    api.action.openPopup.mockRejectedValueOnce(new Error('no gesture'));
+    await listeners.command('sort-tabs', { id: 1, windowId: 1 });
+    expect(api.notifications.create).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringMatching(/choose a sort order/i),
+    }));
+  });
 });

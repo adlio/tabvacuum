@@ -74,6 +74,7 @@ function startPermissionControl({ document, browser }, { ids, request, text }) {
     try {
       const granted = await permissions.contains(request());
       if (id !== checkId) return;
+      root.dataset.state = granted ? 'allowed' : 'denied';
       state.textContent = granted ? 'Allowed' : 'Not allowed';
       allow.disabled = granted;
       revoke.disabled = !granted || typeof permissions.remove !== 'function';

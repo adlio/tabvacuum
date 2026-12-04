@@ -49,8 +49,9 @@ const DEFAULTS = {
   ignoreQueryParams: false,
   skipPinned: true,
   skipAudible: true,
-  lastSortCriteria: 'url',
-  lastSortDirection: 'asc',
+  lastSortCriteria: 'frecency',
+  lastSortDirection: 'desc',
+  sortShortcutMode: 'sort',
   blankNewTab: true,
   blankWelcome: true,
   blankSearchEngines: true,
@@ -66,11 +67,24 @@ async function getSettings() {
   return { ...DEFAULTS, ...stored };
 }
 
+let cachedSortShortcutMode = DEFAULTS.sortShortcutMode;
+getSettings().then(settings => {
+  cachedSortShortcutMode = settings.sortShortcutMode === 'menu' ? 'menu' : 'sort';
+}).catch(() => {});
+browser.storage?.onChanged?.addListener?.((changes, area) => {
+  if (area === 'local' && changes.sortShortcutMode) {
+    cachedSortShortcutMode = changes.sortShortcutMode.newValue === 'menu' ? 'menu' : 'sort';
+  }
+});
+
 // Every settings write, Settings page included, goes through the stale
 // service's gate, which validates stale-rule fields and reconciles the schedule.
 function saveSettings(settings, windowId) {
   const error = validateGeneralSettings(settings);
   if (error) return Promise.reject(new Error(error));
+  if (settings && typeof settings === 'object' && 'sortShortcutMode' in settings) {
+    cachedSortShortcutMode = settings.sortShortcutMode === 'menu' ? 'menu' : 'sort';
+  }
   const patch = settings && typeof settings === 'object' && 'searchSources' in settings
     ? { ...settings, searchSources: normalizeDefaultSources(settings.searchSources) } : settings;
   return stale.saveSettings(patch, { windowId, generalKeys: Object.keys(DEFAULTS) });
@@ -87,6 +101,44 @@ async function notify(message) {
 
 const stale = createStaleService(browser, { notify });
 stale.install();
+
+const SORT_INTENT_KEY = 'sort.openPopupIntent';
+const SORT_INTENT_TTL_MS = 15_000;
+const SORT_OPEN_FAILED = 'Could not open the toolbar menu. Click the Tab Vacuum icon to choose a sort order.';
+
+// Keyboard entry when sortShortcutMode === 'menu': invoke action.openPopup()
+// synchronously inside the command handler so Firefox preserves the user gesture.
+function openSortControls(tab) {
+  const openPopup = browser.action?.openPopup;
+  if (typeof openPopup !== 'function') return notify(SORT_OPEN_FAILED).catch(() => {});
+  const windowId = Number.isSafeInteger(tab?.windowId) ? tab.windowId : null;
+  const intent = { windowId, at: Date.now() };
+  const record = browser.storage?.session?.set?.({ [SORT_INTENT_KEY]: intent })?.catch?.(() => {});
+  let opened;
+  try {
+    opened = Promise.resolve(openPopup.call(browser.action, windowId != null ? { windowId } : undefined));
+  } catch {
+    opened = Promise.reject(new Error('openPopup failed'));
+  }
+  return Promise.all([record, opened]).catch(() => {
+    browser.storage?.session?.remove?.(SORT_INTENT_KEY)?.catch?.(() => {});
+    return notify(SORT_OPEN_FAILED).catch(() => {});
+  });
+}
+
+async function consumeSortIntent(windowId) {
+  const session = browser.storage?.session;
+  if (!session?.get) return { open: false };
+  const stored = await session.get(SORT_INTENT_KEY).catch(() => ({}));
+  const intent = stored?.[SORT_INTENT_KEY];
+  if (!intent || typeof intent !== 'object') return { open: false };
+  if (intent.windowId != null && Number.isSafeInteger(windowId) && intent.windowId !== windowId) {
+    return { open: false };
+  }
+  await session.remove?.(SORT_INTENT_KEY)?.catch?.(() => {});
+  const fresh = typeof intent.at === 'number' && Date.now() - intent.at <= SORT_INTENT_TTL_MS;
+  return { open: fresh };
+}
 
 // Keyboard and context-menu entry: open the toolbar menu with Stale Tabs
 // expanded. Called synchronously from the listener so the user gesture is
@@ -360,6 +412,7 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     closeStalePreview: () => runAction(() => stale.closePreview(message.windowId, message.previewId)),
     staleEditor: () => stale.editor(message.windowId, message.editorId, message.open),
     consumeStaleIntent: () => stale.consumeIntent(message.windowId),
+    consumeSortIntent: () => consumeSortIntent(message.windowId),
   };
 
   if (!Object.hasOwn(handlers, message?.command)) return;
@@ -421,6 +474,10 @@ browser.contextMenus.onClicked.addListener(async (info, tab) => {
 browser.commands.onCommand.addListener(async (command, tab) => {
   if (command === 'close-stale') {
     await openStaleControls(tab);
+    return;
+  }
+  if (command === 'sort-tabs' && cachedSortShortcutMode === 'menu') {
+    await openSortControls(tab);
     return;
   }
   if (command === 'search-tabs') {

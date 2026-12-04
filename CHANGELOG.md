@@ -10,6 +10,36 @@ and the auto-generated GitHub release notes for each tag.
 
 ## [Unreleased]
 
+### Added
+- **Full-tab Settings redesign:** Settings now opens in its own dedicated browser
+  tab (`options_ui.open_in_tab: true`) with a two-column sidebar layout
+  (**Duplicate Tabs**, **Stale Tabs**, **Tab Search**, **Tab Sorting**,
+  **Protection & Blank**, and **Keyboard Shortcuts**), integrated Bookmark and
+  Page-contents permission controls inside Tab Search, rounded toggle switches,
+  and clear **Switch automatically** / **Ask before switching** mode cards.
+- **Live Keyboard Shortcuts in Settings:** Displays every active shortcut in
+  both its feature card and a unified **Keyboard Shortcuts** section, with
+  inline key recording/reset/clear on Firefox (`commands.update` /
+  `commands.reset` using physical `event.code` for macOS Option chords) and a
+  one-click `chrome://extensions/shortcuts` button on Chrome.
+- **Configurable Tab Sorting shortcut:** Configure **Sort tabs** in Settings to
+  either sort immediately using your chosen default order & direction or open
+  the toolbar popup straight to the expanded Sort Tabs menu.
+
+### Changed
+- **Default sort order:** Changed the default sort order from URL ascending to
+  **Frequent & recent (`frecency`), descending**.
+- **Duplicate Tabs Settings hierarchy:** Moved **Prevent duplicate tabs** to the
+  top of Duplicate Tabs, disabled its sub-controls when off, and grouped
+  **Ignore URL fragments** / **Ignore query parameters** under shared **URL
+  matching**.
+- **Tooling & CI:** Declared `eslint` directly in `devDependencies`, updated
+  GitHub Actions workflows to Node 22, and synced `README.md`.
+
+### Fixed
+- **Firefox blank Preferences panel:** Opening Settings in its own tab avoids
+  Firefox's blank inline `<inline-options-browser>` iframe bug in `about:addons`.
+
 ## [0.11.0] - 2026-12-01
 
 ### Added

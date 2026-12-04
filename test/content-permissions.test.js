@@ -139,15 +139,18 @@ describe('content permission settings', () => {
     expect(env.state()).toBe('Allowed');
   });
 
-  it('is loaded as a module after the polyfill, outside the settings form', () => {
+  it('is loaded as a module after the polyfill with non-submitting permission buttons', () => {
     const html = readFileSync(new URL('../src/options.html', import.meta.url), 'utf8');
     const polyfill = html.indexOf('<script src="browser-polyfill.js">');
     const module = html.indexOf('<script type="module" src="content-permissions.js">');
     expect(polyfill).toBeGreaterThan(-1);
     expect(module).toBeGreaterThan(polyfill);
-    expect(html.indexOf('id="content-permissions"')).toBeGreaterThan(html.indexOf('</form>'));
     expect(html).toContain('<html lang="en">');
     for (const id of IDS) expect(html).toContain(`id="${id}"`);
+    expect(html).toContain('<button type="button" id="content-access-allow"');
+    expect(html).toContain('<button type="button" id="content-access-revoke"');
+    expect(html).toContain('<button type="button" id="bookmark-access-allow"');
+    expect(html).toContain('<button type="button" id="bookmark-access-revoke"');
   });
 });
 

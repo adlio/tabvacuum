@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { formatShortcut, renderShortcuts } from '../src/shortcuts.js';
+import { formatShortcut, renderShortcuts, shortcutFromKeyEvent } from '../src/shortcuts.js';
 
 const cases = [
   ['MacCtrl+Shift+K', 'mac', ['⌃', '⇧', 'K'], 'Control + Shift + K'],
@@ -78,5 +78,31 @@ describe('shortcut labels', () => {
     ui.browser.runtime.getPlatformInfo.mockRejectedValue(new Error('unavailable'));
     await expect(renderShortcuts(ui.document, ui.browser)).resolves.toBeUndefined();
     expect(ui.search.hidden).toBe(true);
+  });
+});
+
+describe('shortcutFromKeyEvent', () => {
+  it('uses physical event.code so macOS Option+Shift+D resolves to Alt+Shift+D instead of Î', () => {
+    expect(shortcutFromKeyEvent({ key: 'Î', code: 'KeyD', altKey: true, shiftKey: true }, 'mac'))
+      .toEqual({ shortcut: 'Alt+Shift+D' });
+    expect(shortcutFromKeyEvent({ key: '>', code: 'Period', metaKey: true, shiftKey: true }, 'mac'))
+      .toEqual({ shortcut: 'Command+Shift+Period' });
+    expect(shortcutFromKeyEvent({ key: 'k', code: 'KeyK', ctrlKey: true, shiftKey: true }, 'mac'))
+      .toEqual({ shortcut: 'MacCtrl+Shift+K' });
+    expect(shortcutFromKeyEvent({ key: '5', code: 'Digit5', ctrlKey: true }, 'linux'))
+      .toEqual({ shortcut: 'Ctrl+5' });
+    expect(shortcutFromKeyEvent({ key: 'F8', code: 'F8' }, 'win'))
+      .toEqual({ shortcut: 'F8' });
+    expect(shortcutFromKeyEvent({ key: 'ArrowUp', code: 'ArrowUp', altKey: true }, 'linux'))
+      .toEqual({ shortcut: 'Alt+Up' });
+  });
+
+  it('ignores bare modifier keys and rejects invalid chords', () => {
+    expect(shortcutFromKeyEvent({ key: 'Alt', code: 'AltLeft', altKey: true }, 'mac')).toEqual({ ignore: true });
+    expect(shortcutFromKeyEvent({ key: 'd', code: 'KeyD' }, 'mac')).toEqual({ error: 'Include Command, Option, or Control.' });
+    expect(shortcutFromKeyEvent({ key: 'd', code: 'KeyD', shiftKey: true }, 'linux')).toEqual({ error: 'Include Ctrl or Alt.' });
+    expect(shortcutFromKeyEvent({ key: ';', code: 'Semicolon', altKey: true }, 'mac')).toHaveProperty('error');
+    expect(shortcutFromKeyEvent({ key: 'd', code: 'KeyD', metaKey: true, altKey: true, shiftKey: true }, 'mac'))
+      .toEqual({ error: 'Use at most two modifier keys.' });
   });
 });
