@@ -508,6 +508,8 @@ async function shortcutFlow(ctx) {
   console.log(`INFO shortcut remap Ctrl+K: ${JSON.stringify({ ...result, reachedExtension: reached })}`);
   await y.restoreShortcut();
   await a.focus(a.originUrl);
+  // Only a page with keyboard focus gets the in-page overlay (issue #27).
+  await a.focusPage?.();
   const kind = await a.open();
   check(kind === 'overlay', 'shortcut: after restoring, the default shortcut opens Search again', kind);
   await dismiss();

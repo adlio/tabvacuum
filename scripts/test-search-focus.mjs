@@ -538,6 +538,40 @@ async function chromiumAdapter() {
       await scenario('page calls window.focus() on blur (in handler)', 'overlay', async () => { await go(url('steal-window-sync')); await focusPage(); }, loop);
       await scenario('page calls window.focus() once after blur', 'overlay', async () => { await go(url('steal-window-once')); await focusPage(); }, loop);
       await scenario('page calls window.focus() on blur and input.focus() every 50 ms', 'overlay', async () => { await go(url('steal-both')); await focusPage(); }, limit);
+      // Back from another browser window the way the window manager does it:
+      // the other window had focus in its page, this one gets X focus again.
+      await scenario('after switching back from another window', 'overlay', async () => {
+        await plain();
+        const other = url('autofocus');
+        const created = await api(async (target) => (await chrome.windows.create({ url: target, left: 0, top: 0, width: 1280, height: 900, focused: true })).id, other);
+        await until(async () => (await targets()).some(t => t.url === other && t.title.startsWith('autofocus')), 'other window loaded');
+        xkeys(['Shift_L'], 'autofocus p');
+        nativeClick(env, 640, 700);
+        await sleep(300);
+        await api(async (id, windowId) => { await chrome.windows.update(windowId, { focused: true }); await chrome.windows.remove(id); }, created, (await tab()).windowId);
+        await sleep(400);
+      });
+      // An open overlay that the background closed because Search opened in
+      // another window, then back to this window.
+      await scenario('back to a window whose overlay Search closed', 'overlay', async () => {
+        await plain();
+        const first = await open('overlay to be closed', 'overlay');
+        if (!first.ok) throw new Error(`first open failed: ${JSON.stringify(first.record)}`);
+        const other = url('autofocus');
+        const created = await api(async (target) => (await chrome.windows.create({ url: target, left: 0, top: 0, width: 1280, height: 900, focused: true })).id, other);
+        await until(async () => (await targets()).some(t => t.url === other && t.title.startsWith('autofocus')), 'other window loaded');
+        xkeys(['Shift_L'], 'autofocus p');
+        nativeClick(env, 640, 700);
+        await sleep(300);
+        xkeys(SEARCH_KEYS, 'autofocus p');
+        await until(async () => (await searchTargets()).length === 1 && !(await adapter.seen()).window && (await targets()).some(t => t.type === 'iframe' && t.url === searchUrl), 'Search moved to the other window', 5000).catch(() => {});
+        await sleep(500);
+        xkeys(['Escape'], 'autofocus p');
+        await sleep(300);
+        await api(async (id, windowId) => { await chrome.windows.update(windowId, { focused: true }); await chrome.windows.remove(id); }, created, (await tab()).windowId);
+        xkeys(['Shift_L'], await title());
+        await sleep(400);
+      });
       await scenario('about:blank (protected page)', 'window', async () => { await go('about:blank'); await focusPage(); });
       await scenario('reopen over an open overlay', 'overlay', async () => {
         await plain();
