@@ -306,10 +306,12 @@ try {
       }, url);
       await until(() => (ui.page = context.pages().find(p => p.url() === url)), `page for ${url.slice(0, 40)}`, 5000);
       await ui.page.bringToFront();
+      // Selecting a tab through the API can leave its page without keyboard
+      // focus, unlike a user's switch, and the shortcut then opens the Search
+      // window (issue #27). With no Search over the page, a real click gives it focus.
+      if (!ui.page.frames().some(f => f.url() === searchUrl)) await clickPage(ui.page);
       await sleep(300);
     },
-    // A real click in the page body, so the page has keyboard focus.
-    focusPage: () => clickPage(ui.page),
     activeUrl: () => api(() => chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([t]) => t?.url)),
     startRemovals: () => api(() => { globalThis.tvRemoved.length = 0; }),
     // Extension pages (the fallback search window's own tab) are not browsing tabs.

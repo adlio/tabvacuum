@@ -310,6 +310,42 @@ async function firefoxAdapter() {
       await scenario('page calls window.focus() once after blur', 'overlay', async () => { await go(url('steal-window-once')); await focusPage(); await sleep(150); }, loop);
       await scenario('page calls window.focus() on blur and input.focus() every 50 ms', 'overlay', async () => { await go(url('steal-both')); await focusPage(); await sleep(150); }, loop);
       await scenario('about:blank (protected page)', 'window', async () => { await go('about:blank'); await focusPage(); await sleep(150); });
+      // The everyday chain: Search switches to another tab, then Search again there.
+      await scenario('after Search switched to another tab', 'overlay', async () => {
+        await chrome('while (w.gBrowser.tabs.length > 1) w.gBrowser.removeTab(w.gBrowser.tabs.at(-1)); w.gBrowser.selectedTab = w.gBrowser.tabs[0];');
+        await plain();
+        const target = url('autofocus');
+        await chrome('w.gBrowser.addTab(arguments[0], { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(), inBackground: true });', target);
+        await until(() => chrome('const b = w.gBrowser.tabs.at(-1).linkedBrowser; return b.currentURI.spec === arguments[0] && !b.webProgress.isLoadingDocument;', target), 'other tab loaded');
+        const first = await open('Search to switch', 'overlay');
+        if (!first.ok) throw new Error(`first open failed: ${JSON.stringify(first.record)}`);
+        xkeys(['BackSpace']);
+        for (const key of 'autofocus') xkeys([key]);
+        await sleep(400);
+        xkeys(['Return']);
+        await until(() => chrome('return w.gBrowser.selectedBrowser.currentURI.spec === arguments[0]', target), 'Search switched tabs', 4000);
+        await until(async () => !(await adapter.seen()).overlay, 'Search closed after switching', 4000);
+        await sleep(300);
+      }, { after: () => chrome('while (w.gBrowser.tabs.length > 1) w.gBrowser.removeTab(w.gBrowser.tabs.at(-1)); w.gBrowser.selectedTab = w.gBrowser.tabs[0];') });
+      await scenario('back with Ctrl+PageUp to the tab Search switched away from', 'overlay', async () => {
+        await chrome('while (w.gBrowser.tabs.length > 1) w.gBrowser.removeTab(w.gBrowser.tabs.at(-1)); w.gBrowser.selectedTab = w.gBrowser.tabs[0];');
+        await plain();
+        const home = await chrome('return w.gBrowser.selectedBrowser.currentURI.spec');
+        const target = url('autofocus');
+        await chrome('w.gBrowser.addTab(arguments[0], { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(), inBackground: true });', target);
+        await until(() => chrome('const b = w.gBrowser.tabs.at(-1).linkedBrowser; return b.currentURI.spec === arguments[0] && !b.webProgress.isLoadingDocument;', target), 'other tab loaded');
+        const first = await open('Search to switch', 'overlay');
+        if (!first.ok) throw new Error(`first open failed: ${JSON.stringify(first.record)}`);
+        xkeys(['BackSpace']);
+        for (const key of 'autofocus') xkeys([key]);
+        await sleep(400);
+        xkeys(['Return']);
+        await until(() => chrome('return w.gBrowser.selectedBrowser.currentURI.spec === arguments[0]', target), 'Search switched tabs', 4000);
+        await sleep(300);
+        xkeys(['Control_L', 'Prior']);
+        await until(() => chrome('return w.gBrowser.selectedBrowser.currentURI.spec === arguments[0]', home), 'back on the first tab', 4000);
+        await sleep(400);
+      }, { after: () => chrome('while (w.gBrowser.tabs.length > 1) w.gBrowser.removeTab(w.gBrowser.tabs.at(-1)); w.gBrowser.selectedTab = w.gBrowser.tabs[0];') });
       // Reopen: the shortcut again while Search is open and focused.
       await scenario('reopen over an open overlay', 'overlay', async () => {
         await plain();
@@ -549,6 +585,62 @@ async function chromiumAdapter() {
         nativeClick(env, 640, 700);
         await sleep(300);
         await api(async (id, windowId) => { await chrome.windows.update(windowId, { focused: true }); await chrome.windows.remove(id); }, created, (await tab()).windowId);
+        await sleep(400);
+      });
+      // The everyday chain: Search switches to another tab, then Search again there.
+      const home = tabId;
+      await scenario('after Search switched to another tab', 'overlay', async i => {
+        tabId = home;
+        await plain();
+        const target = url('autofocus');
+        const other = await api((windowId, url) => chrome.tabs.create({ windowId, url, active: false }).then(t => t.id), (await tab()).windowId, target);
+        await until(async () => (await api(id => chrome.tabs.get(id), other)).status === 'complete', 'other tab loaded');
+        const first = await open('Search to switch', 'overlay');
+        if (!first.ok) throw new Error(`first open failed: ${JSON.stringify(first.record)}`);
+        xkeys(['BackSpace']);
+        for (const key of 'autofocus') xkeys([key]);
+        await sleep(400);
+        xkeys(['Return']);
+        await until(async () => (await api(id => chrome.tabs.get(id), other)).active, 'Search switched tabs', 4000);
+        await until(async () => !(await adapter.seen()).overlay, 'Search closed after switching', 4000);
+        tabId = other;
+        await sleep(300);
+      }, { after: async () => { await api(id => chrome.tabs.remove(id), tabId).catch(() => {}); tabId = home; } });
+      tabId = home;
+      // Then back to the tab Search was opened over, with the keyboard.
+      await scenario('back with Ctrl+PageUp to the tab Search switched away from', 'overlay', async () => {
+        tabId = home;
+        await plain();
+        const target = url('autofocus');
+        const other = await api((windowId, url, index) => chrome.tabs.create({ windowId, url, active: false, index }).then(t => t.id), (await tab()).windowId, target, (await tab()).index + 1);
+        await until(async () => (await api(id => chrome.tabs.get(id), other)).status === 'complete', 'other tab loaded');
+        const first = await open('Search to switch', 'overlay');
+        if (!first.ok) throw new Error(`first open failed: ${JSON.stringify(first.record)}`);
+        xkeys(['BackSpace']);
+        for (const key of 'autofocus') xkeys([key]);
+        await sleep(400);
+        xkeys(['Return']);
+        await until(async () => (await api(id => chrome.tabs.get(id), other)).active, 'Search switched tabs', 4000);
+        await sleep(300);
+        xkeys(['Control_L', 'Prior']);
+        await until(async () => (await tab()).active, 'back on the first tab', 4000);
+        await api(id => chrome.tabs.remove(id), other);
+        await sleep(400);
+      });
+      tabId = home;
+      // Settings opened from Search, then closed with the keyboard.
+      await scenario('after closing a Settings tab with Ctrl+W', 'overlay', async () => {
+        await plain();
+        await api(async (windowId, index) => { await chrome.tabs.create({ windowId, url: chrome.runtime.getURL('options.html'), active: true, index }); },
+          (await tab()).windowId, (await tab()).index + 1);
+        await until(async () => (await targets()).some(t => t.type === 'page' && t.url.endsWith('/options.html') && t.title), 'Settings open');
+        await sleep(300);
+        const settingsTitle = (await targets()).find(t => t.type === 'page' && t.url.endsWith('/options.html')).title;
+        xkeys(['Shift_L'], settingsTitle);
+        nativeClick(env, 1250, 860);
+        await sleep(200);
+        xkeys(['Control_L', 'w'], settingsTitle);
+        await until(async () => (await tab()).active, 'back on the page', 4000);
         await sleep(400);
       });
       // An open overlay that the background closed because Search opened in

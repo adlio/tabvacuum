@@ -157,4 +157,4 @@
 
 ## Search keyboard focus (R11, issue #27)
 
-- [~] **T82 (kirocrew-worker)** — Search opens with real keyboard focus in its query: the shortcut opens the Search window when the address bar or find bar has focus (no overlay flash), the overlay is injected immediately so it opens over a loading page, and an open overlay keeps or retakes focus from a page that calls `window.focus()`, with a bounded retake. Unit tests and `scripts/test-search-focus.mjs` for both browsers. Known Chromium limit: a page that calls `window.focus()` after every blur keeps focus.
+- [x] **T82 (kirocrew-worker)** — Search opens with real keyboard focus in its query: the shortcut opens the Search window when the address bar or find bar has focus (no overlay flash), the overlay is injected immediately so it opens over a loading page, and an open overlay keeps or retakes focus from a page that calls `window.focus()`, with a bounded retake. Unit tests and `scripts/test-search-focus.mjs` for both browsers. Known Chromium limit: a page that calls `window.focus()` after every blur keeps focus.
