@@ -6,9 +6,17 @@
 // world's closure and is posted only to the iframe, restricted to the extension
 // origin. The iframe talks to the background directly; this script never
 // relays data. It can only dismiss its own overlay.
-export function mountSearchOverlay(token, sessionId, frameUrl, extensionOrigin) {
+export function mountSearchOverlay(token, sessionId, frameUrl, extensionOrigin, { requireFocus = false } = {}) {
   const api = globalThis.browser ?? globalThis.chrome;
   if (window.top !== window) return 'refused';
+  // Keyboard focus is in the browser's own UI (address bar, find bar). A page
+  // can't take it from there, so mount nothing and let the background open
+  // the Search window instead (R11). Chromium reports the page unfocused
+  // while focus is in Search's own frame, and still does just after the
+  // background closed that frame to relaunch, so a focused Search counts too.
+  const relaunch = Date.now() - (globalThis.__tabvacuumClosedFocused ?? 0) < 1000;
+  globalThis.__tabvacuumClosedFocused = 0;
+  if (requireFocus && !document.hasFocus() && !relaunch && !globalThis.__tabvacuumSearch?.hasFocus?.()) return 'unfocused';
   globalThis.__tabvacuumSearch?.remove({ notify: false });
 
   const previousFocus = document.activeElement;
@@ -49,16 +57,41 @@ export function mountSearchOverlay(token, sessionId, frameUrl, extensionOrigin) 
     removed = true;
     window.removeEventListener('pagehide', onPageHide, true);
     window.removeEventListener('message', onFrameMessage, true);
+    window.removeEventListener('blur', onPageBlur, true);
+    window.removeEventListener('focus', onPageFocus, true);
     if (globalThis.__tabvacuumSearch?.id === sessionId) globalThis.__tabvacuumSearch = undefined;
     try { dialog.close(); } catch { /* Already closed. */ }
     host.remove();
     if (previousFocus?.isConnected) previousFocus.focus?.({ preventScroll: true });
+    // Chromium leaves focus nowhere when the focused frame goes and nothing
+    // focusable had focus before. Only the user's own dismissal takes it back:
+    // after an activation elsewhere this window must stay where it is.
+    if (notify && !reason && !document.hasFocus()) window.focus();
     if (notify) api.runtime.sendMessage(reason ? { command: 'dismissSearch', token, reason } : { command: 'dismissSearch', token }).catch(() => {});
   }
   const onPageHide = () => remove({ reason: 'pagehide' });
+  // Keeps keyboard focus in Search while it is open. A page that answers
+  // losing focus with window.focus() would pull it straight back, so the
+  // page doesn't see its window blur while Search is up: the modal makes the
+  // page inert, and the blur comes before focus moves, so focus entering
+  // Search can't be told apart. Chromium runs the page's own window listeners
+  // first, so there only the retake below applies. A page that takes focus
+  // anyway is answered a bounded number of times, a turn later, so the two
+  // never loop.
+  let retakes = 0;
+  const onPageBlur = event => {
+    if (event.target === window) event.stopImmediatePropagation();
+  };
+  const onPageFocus = event => {
+    if (event.target !== window || retakes >= 10) return;
+    retakes += 1;
+    setTimeout(() => { if (!removed) frame.focus(); }, 0);
+  };
+  let frameFocused = false;
   const onFrameMessage = event => {
-    if (event.source === frame.contentWindow && event.origin === extensionOrigin &&
-        event.data?.type === 'tabvacuum:escape') remove();
+    if (event.source !== frame.contentWindow || event.origin !== extensionOrigin) return;
+    if (event.data?.type === 'tabvacuum:escape') remove();
+    else if (event.data?.type === 'tabvacuum:focus') frameFocused = event.data.focused === true;
   };
   window.addEventListener('message', onFrameMessage, true);
 
@@ -71,16 +104,21 @@ export function mountSearchOverlay(token, sessionId, frameUrl, extensionOrigin) 
   // The frame fills the dialog, so a click on the dialog itself is the backdrop.
   dialog.addEventListener('click', event => { if (event.target === dialog) remove(); });
   window.addEventListener('pagehide', onPageHide, true);
+  window.addEventListener('blur', onPageBlur, true);
+  window.addEventListener('focus', onPageFocus, true);
 
   if (!globalThis.__tabvacuumCloseListener) {
     globalThis.__tabvacuumCloseListener = (message, sender) => {
       if (sender?.id !== api.runtime.id || message?.type !== 'tabvacuum:close') return;
       const current = globalThis.__tabvacuumSearch;
-      if (current && current.id === message.id) current.remove({ notify: false });
+      if (current && current.id === message.id) {
+        if (current.hasFocus?.()) globalThis.__tabvacuumClosedFocused = Date.now();
+        current.remove({ notify: false });
+      }
     };
     api.runtime.onMessage.addListener(globalThis.__tabvacuumCloseListener);
   }
-  globalThis.__tabvacuumSearch = { id: sessionId, remove };
+  globalThis.__tabvacuumSearch = { id: sessionId, remove, hasFocus: () => frameFocused };
 
   frame.src = frameUrl;
   dialog.append(frame);

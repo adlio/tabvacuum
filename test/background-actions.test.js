@@ -269,7 +269,7 @@ describe('settings and search messages keep their behavior', () => {
   it('launchSearch success replies with the launcher result and does not notify', async () => {
     const result = await send({ command: 'launchSearch' }).replied;
     expect(result).toEqual({ message: 'ok' });
-    expect(launcher.launch).toHaveBeenCalledWith(undefined);
+    expect(launcher.launch).toHaveBeenCalledWith(undefined, undefined);
     expect(api.notifications.create).not.toHaveBeenCalled();
   });
 
@@ -346,7 +346,8 @@ describe('keyboard commands', () => {
   it('search-tabs launches with the command tab and does not notify on success', async () => {
     const tab = { id: 7 };
     await listeners.command('search-tabs', tab);
-    expect(launcher.launch).toHaveBeenCalledWith(tab);
+    // Only the shortcut asks whether the page has keyboard focus (issue #27).
+    expect(launcher.launch).toHaveBeenCalledWith(tab, { requireFocus: true });
     expect(api.notifications.create).not.toHaveBeenCalled();
   });
 

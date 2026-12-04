@@ -7,7 +7,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { startDisplay } from './test-display.mjs';
 import { inspectPopup, SEARCH_KEYS } from './test-popup-fixture.mjs';
-import { TITLES, startSite, outputDir, checker, until, sleep, nativeKeys as sendKeys, nativeHold, nativeSequence, captureDisplay, recorder, paletteContrast } from './test-browser-fixtures.mjs';
+import { TITLES, startSite, outputDir, checker, until, sleep, nativeKeys as sendKeys, nativeHold, nativeSequence, captureDisplay, recorder, paletteContrast, nativeClick } from './test-browser-fixtures.mjs';
 import { runTabCycle, runSearchClosing } from './test-search-closing.mjs';
 
 // X window titles can show a fallback URL, launch token included, when its page
@@ -84,6 +84,11 @@ try {
     for (let attempt = 0; ; attempt++) {
       try { return nativeKeys(env, keys, await windowTitle(p)); } catch (error) { if (attempt > 10) throw error; await sleep(200); }
     }
+  }
+  async function clickPage(p) {
+    await native(p, ['Shift_L']);
+    nativeClick(env, 1250, 860);
+    await sleep(200);
   }
   async function openOverlay(p) {
     await shortcut(p);
@@ -301,6 +306,10 @@ try {
       }, url);
       await until(() => (ui.page = context.pages().find(p => p.url() === url)), `page for ${url.slice(0, 40)}`, 5000);
       await ui.page.bringToFront();
+      // Selecting a tab through the API can leave its page without keyboard
+      // focus, unlike a user's switch, and the shortcut then opens the Search
+      // window (issue #27). With no Search over the page, a real click gives it focus.
+      if (!ui.page.frames().some(f => f.url() === searchUrl)) await clickPage(ui.page);
       await sleep(300);
     },
     activeUrl: () => api(() => chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([t]) => t?.url)),
@@ -765,6 +774,10 @@ try {
     const privLaunch = privSessions.filter(s => s.origin === 'about:blank');
     check(privLaunch.length === 1 && privLaunch[0].incognito === true, 'private fallback: launch session bound to private window', privSessions.map(s => s.incognito));
     await focusCurrent();
+    // Switching windows through the API leaves the page without keyboard
+    // focus, and the shortcut then opens the Search window (issue #27). A
+    // real click puts focus in the page, as a user's would.
+    await clickPage(page);
     const concurrentNormal = await openOverlay(page);
     const simultaneous = await worker.evaluate(async () => {
       const s = await chrome.storage.session.get(['search.sessions', 'search.sessions.private']);

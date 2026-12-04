@@ -866,8 +866,10 @@ describe('search UI markup and source policy', () => {
   it('keeps network and unsafe DOM APIs out of the search frame source', () => {
     expect(html).not.toMatch(/(src|href)="(https?:)?\/\//);
     expect(js).not.toMatch(/innerHTML|insertAdjacentHTML|outerHTML|console\.|fetch\(|localStorage|runtime\.onMessage/);
-    expect(js.match(/\.postMessage\(/g)).toHaveLength(1);
+    expect(js.match(/\.postMessage\(/g)).toHaveLength(2);
     expect(js).toContain("window.parent.postMessage({ type: 'tabvacuum:escape' }, '*')");
+    // The other signal says only whether Search has focus.
+    expect(js).toContain("window.parent.postMessage({ type: 'tabvacuum:focus', focused }, '*')");
   });
 });
 
