@@ -405,6 +405,19 @@ export function startPopup({ document, window, browser, locale }) {
     if (!dismissed && !pending && intent?.open === true) {
       setStaleOpen(true);
       ui.button.focus();
+      return;
+    }
+    let sortIntent;
+    try {
+      sortIntent = await stale.send('consumeSortIntent');
+    } catch {
+      sortIntent = null;
+    }
+    if (!dismissed && !pending && sortIntent?.open === true) {
+      setStaleOpen(false);
+      sortOptions.hidden = false;
+      $('btn-sort').setAttribute('aria-expanded', 'true');
+      (sortOptions.querySelector('button') ?? $('btn-sort')).focus();
     }
   }
 

@@ -22,6 +22,7 @@ export const BLANK_WELCOME_URLS = [
 
 export const SORT_CRITERIA = Object.freeze(['url', 'title', 'lastAccessed', 'visitCount', 'frecency']);
 export const SORT_DIRECTIONS = Object.freeze(['asc', 'desc']);
+export const SORT_SHORTCUT_MODES = Object.freeze(['sort', 'menu']);
 export const SEARCH_SCOPES = Object.freeze(['all', 'current']);
 const BLANK_CUSTOM_MAX = 200;
 const BLANK_CUSTOM_LINE_MAX = 2000;
@@ -67,6 +68,9 @@ export function validateGeneralSettings(patch) {
   }
   if ('lastSortDirection' in patch && !SORT_DIRECTIONS.includes(patch.lastSortDirection)) {
     return 'Unknown sort direction.';
+  }
+  if ('sortShortcutMode' in patch && !SORT_SHORTCUT_MODES.includes(patch.sortShortcutMode)) {
+    return 'Unknown sort shortcut mode.';
   }
   for (const key of GENERAL_BOOLEAN_KEYS) {
     if (key in patch && typeof patch[key] !== 'boolean') {

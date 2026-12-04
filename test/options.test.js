@@ -9,7 +9,7 @@ const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const NOW = new Date(2026, 9, 6, 21, 15).getTime();
 
-function setup(handlers = {}, { win = { id: 4, incognito: false } } = {}) {
+function setup(handlers = {}, { win = { id: 4, incognito: false }, commands, tabs, manifest, platform = 'mac' } = {}) {
   const { document, byId } = mountFixture(html);
   const window = new El('#window', document);
   const storage = { listeners: new Set() };
@@ -21,14 +21,20 @@ function setup(handlers = {}, { win = { id: 4, incognito: false } } = {}) {
   };
   const sendMessage = vi.fn(message => (all[message.command] ?? (async () => ({ message: 'ok' })))(message));
   const browser = {
-    runtime: { sendMessage },
+    runtime: {
+      sendMessage,
+      getPlatformInfo: vi.fn(async () => ({ os: platform })),
+      getManifest: () => manifest ?? { version: '0.11.0', commands: { 'search-tabs': { suggested_key: { mac: 'Command+Shift+Period', default: 'Ctrl+Shift+Period' } }, 'close-duplicates': { suggested_key: { default: 'Alt+Shift+D' } } } },
+    },
     windows: { getCurrent: async () => win },
     storage: { onChanged: { addListener: fn => storage.listeners.add(fn), removeListener: fn => storage.listeners.delete(fn) } },
+    ...(commands ? { commands } : {}),
+    ...(tabs ? { tabs } : {}),
   };
   const { ready } = startOptions({ document, window, browser, locale: 'en-US' });
   const $ = id => byId.get(id);
   const sent = command => sendMessage.mock.calls.map(([m]) => m).filter(m => m.command === command);
-  return { $, window, document, sendMessage, sent, ready, storage };
+  return { $, window, document, browser, sendMessage, sent, ready, storage };
 }
 
 function state({ settings, auto, ageBasis } = {}) {
@@ -67,7 +73,7 @@ describe('settings: stale tabs', () => {
     expect(ui.$('stale-rule-label').textContent).toBe('Close tabs not activated for');
   });
 
-  it('shows and saves Search by default, keeping one source on, with a reset', async () => {
+  it('shows and saves Search by default, keeping at least one source on', async () => {
     const ui = setup();
     await ui.ready;
     expect(ui.$('search-default-tabs').checked).toBe(true);
@@ -80,12 +86,10 @@ describe('settings: stale tabs', () => {
     expect(ui.$('search-default-tabs').checked).toBe(true); // The last one cannot go off.
     ui.$('search-default-bookmarks').checked = true;
     ui.$('search-default-bookmarks').dispatch('change');
-    ui.$('search-default-reset').dispatch('click');
     await settle();
     expect(ui.sent('saveSettings').map(({ settings }) => settings.searchSources)).toEqual([
       { tabs: true, bookmarks: false, history: true }, { tabs: false, bookmarks: false, history: true },
       { tabs: true, bookmarks: false, history: false }, { tabs: true, bookmarks: true, history: false },
-      { tabs: true, bookmarks: false, history: false },
     ]);
   });
 
@@ -101,6 +105,7 @@ describe('settings: stale tabs', () => {
       blankNewTab: true, blankWelcome: true, blankSearchEngines: false, blankCustomUrls: ['https://a.example/'],
       preventDuplicates: false, preventDuplicatesMode: 'switch', preventDuplicatesNever: [],
       searchSources: { tabs: true, bookmarks: false, history: false },
+      sortShortcutMode: 'sort', lastSortCriteria: 'frecency', lastSortDirection: 'desc',
     });
     expect(settings).not.toHaveProperty('staleThresholdMs');
     expect(settings).not.toHaveProperty('autoCloseStaleEnabled');
@@ -415,6 +420,169 @@ describe('settings: stale tabs', () => {
     await vi.advanceTimersByTimeAsync(500);
     await settle();
     expect(ui.sent('saveSettings')).toHaveLength(1);
+  });
+
+  it('wires segmented controls, radio mode cards, stepper buttons, subpanel disable state, and rule counts', async () => {
+    let savedMs = 3 * DAY;
+    const ui = setup({
+      getStaleState: async () => state({ settings: { staleThresholdMs: savedMs } }),
+      setStaleRule: async ({ settings }) => { if (settings.staleThresholdMs) savedMs = settings.staleThresholdMs; return { message: 'Saved' }; },
+    });
+    await ui.ready;
+    await settle();
+    expect(ui.$('app-version').textContent).toBe('v0.11.0');
+    expect(ui.$('blank-count').textContent).toBe('1 rule');
+    expect(ui.$('never-count').textContent).toBe('0 rules');
+
+    // Prevent duplicates starts off: subpanel controls are disabled.
+    const askCard = ui.document.querySelectorAll('[data-mode]').find(el => el.dataset.mode === 'ask');
+    expect(ui.$('prevent-subpanel').dataset.disabled).toBe('true');
+    expect(askCard.disabled).toBe(true);
+    expect(ui.$('prevent-duplicates-never').disabled).toBe(true);
+    askCard.dispatch('click');
+    expect(ui.$('prevent-duplicates-mode').value).toBe('switch');
+
+    // Turning prevention on enables the radio cards and textarea.
+    ui.$('prevent-duplicates').checked = true;
+    ui.$('prevent-duplicates').dispatch('change');
+    await settle();
+    expect(ui.$('prevent-subpanel').dataset.disabled).toBe('false');
+    expect(askCard.disabled).toBe(false);
+    askCard.dispatch('click');
+    await settle();
+    expect(ui.$('prevent-duplicates-mode').value).toBe('ask');
+    expect(askCard.getAttribute('aria-checked')).toBe('true');
+    expect(ui.sent('saveSettings').at(-1).settings.preventDuplicatesMode).toBe('ask');
+
+    // Window scope segmented control updates #search-scope and saves.
+    const currentBtn = ui.document.querySelectorAll('[data-seg]').find(el => el.dataset.seg === 'scope' && el.dataset.val === 'current');
+    currentBtn.dispatch('click');
+    await settle();
+    expect(ui.$('search-scope').value).toBe('current');
+    expect(ui.sent('saveSettings').at(-1).settings.searchScope).toBe('current');
+
+    // Stepper buttons increment/decrement stale days and commit through setStaleRule.
+    ui.$('stale-inc').dispatch('click');
+    await settle();
+    expect(ui.$('stale-value').value).toBe('4');
+    expect(ui.sent('setStaleRule').at(-1).settings).toEqual({ staleThresholdMs: 4 * DAY });
+    ui.$('stale-dec').dispatch('click');
+    await settle();
+    expect(ui.$('stale-value').value).toBe('3');
+
+    // Sidebar nav updates aria-current on click.
+    const navLinks = ui.document.querySelectorAll('[data-nav]');
+    navLinks[1].dispatch('click');
+    expect(navLinks[1].getAttribute('aria-current')).toBe('true');
+    expect(navLinks[0].getAttribute('aria-current')).toBeNull();
+  });
+
+  it('records, clears, and resets keyboard shortcuts inline on Firefox using physical event.code', async () => {
+    const list = [
+      { name: 'search-tabs', description: 'Search tabs', shortcut: 'Command+Shift+Period' },
+      { name: 'close-duplicates', description: 'Close duplicate tabs', shortcut: 'Alt+Shift+D' },
+      { name: 'close-stale', description: 'Review stale tabs', shortcut: '' },
+    ];
+    const commands = {
+      getAll: vi.fn(async () => list.map(item => ({ ...item }))),
+      update: vi.fn(async ({ name, shortcut }) => {
+        const entry = list.find(item => item.name === name);
+        if (entry) entry.shortcut = shortcut;
+      }),
+      reset: vi.fn(async name => {
+        const entry = list.find(item => item.name === name);
+        if (entry && name === 'close-duplicates') entry.shortcut = 'Alt+Shift+D';
+      }),
+    };
+    const ui = setup({}, { commands });
+    await ui.ready;
+    await settle();
+
+    expect(ui.$('sc-chrome-bar').hidden).toBe(true);
+    expect(ui.$('sidebar-search-sc').textContent).toBe('⌘⇧.');
+
+    // Click Change on the inline close-duplicates row and record Option+Shift+K (macOS composed char).
+    const dupeSlot = ui.document.querySelectorAll('[data-sc-inline]').find(el => el.dataset.scInline === 'close-duplicates');
+    const changeBtn = dupeSlot.querySelectorAll('button').find(b => b.textContent === 'Change');
+    changeBtn.dispatch('click');
+    // Bare modifier ignored; invalid chord reports error.
+    ui.document.dispatch('keydown', { key: 'Alt', code: 'AltLeft', altKey: true });
+    expect(commands.update).not.toHaveBeenCalled();
+    ui.document.dispatch('keydown', { key: 'k', code: 'KeyK' });
+    expect(ui.$('status').dataset.tone).toBe('error');
+    // Valid Option+Shift+K (even when event.key is macOS Option-composed '') records Alt+Shift+K!
+    ui.document.dispatch('keydown', { key: '', code: 'KeyK', altKey: true, shiftKey: true });
+    await settle();
+    expect(commands.update).toHaveBeenCalledWith({ name: 'close-duplicates', shortcut: 'Alt+Shift+K' });
+    expect(dupeSlot.textContent).toContain('⌥⇧K');
+
+    // Reset button appears for modified binding and restores default.
+    const resetBtn = dupeSlot.querySelectorAll('button').find(b => b.textContent === 'Reset');
+    expect(resetBtn).toBeDefined();
+    resetBtn.dispatch('click');
+    await settle();
+    expect(commands.reset).toHaveBeenCalledWith('close-duplicates');
+    expect(dupeSlot.textContent).toContain('⌥⇧D');
+
+    // Backspace clears a binding; Escape cancels recording.
+    dupeSlot.querySelectorAll('button').find(b => b.textContent === 'Change').dispatch('click');
+    ui.document.dispatch('keydown', { key: 'Backspace', code: 'Backspace' });
+    await settle();
+    expect(commands.update).toHaveBeenLastCalledWith({ name: 'close-duplicates', shortcut: '' });
+    expect(dupeSlot.textContent).toContain('Unassigned');
+
+    dupeSlot.querySelectorAll('button').find(b => b.textContent === 'Set shortcut').dispatch('click');
+    ui.document.dispatch('keydown', { key: 'Escape', code: 'Escape' });
+    expect(dupeSlot.textContent).not.toContain('Press shortcut');
+  });
+
+  it('falls back to opening chrome://extensions/shortcuts when commands.update is absent (Chrome)', async () => {
+    const commands = {
+      getAll: vi.fn(async () => [
+        { name: 'search-tabs', description: 'Search tabs', shortcut: 'Ctrl+Shift+Period' },
+      ]),
+    };
+    const tabs = { create: vi.fn(async () => ({})) };
+    const ui = setup({}, { commands, tabs, platform: 'linux' });
+    await ui.ready;
+    await settle();
+
+    expect(ui.$('sc-chrome-bar').hidden).toBe(false);
+    ui.$('sc-open-chrome').dispatch('click');
+    await settle();
+    expect(tabs.create).toHaveBeenCalledWith({ url: 'chrome://extensions/shortcuts' });
+  });
+
+  it('configures sort shortcut mode, default sort order, and disables default order when Open sort menu is chosen', async () => {
+    const ui = setup();
+    await ui.ready;
+    await settle();
+    const menuCard = ui.document.querySelectorAll('[data-sort-mode]').find(el => el.dataset.sortMode === 'menu');
+    const sortCard = ui.document.querySelectorAll('[data-sort-mode]').find(el => el.dataset.sortMode === 'sort');
+    const ascBtn = ui.document.querySelectorAll('[data-seg]').find(el => el.dataset.seg === 'sortdir' && el.dataset.val === 'asc');
+
+    expect(ui.$('sort-subpanel').dataset.disabled).toBe('false');
+    expect(ui.$('sort-criteria').value).toBe('frecency');
+    expect(ui.$('sort-direction').value).toBe('desc');
+    ui.$('sort-criteria').value = 'title';
+    ui.$('sort-criteria').dispatch('change');
+    ascBtn.dispatch('click');
+    await settle();
+    expect(ui.sent('saveSettings').at(-1).settings).toMatchObject({
+      sortShortcutMode: 'sort', lastSortCriteria: 'title', lastSortDirection: 'asc',
+    });
+
+    menuCard.dispatch('click');
+    await settle();
+    expect(ui.$('sort-subpanel').dataset.disabled).toBe('true');
+    expect(ui.$('sort-criteria').disabled).toBe(true);
+    expect(ascBtn.disabled).toBe(true);
+    expect(ui.sent('saveSettings').at(-1).settings.sortShortcutMode).toBe('menu');
+
+    sortCard.dispatch('click');
+    await settle();
+    expect(ui.$('sort-subpanel').dataset.disabled).toBe('false');
+    expect(ui.$('sort-criteria').disabled).toBe(false);
   });
 });
 

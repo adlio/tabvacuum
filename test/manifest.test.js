@@ -60,6 +60,10 @@ for (const browser of ['firefox', 'chrome']) {
       }
     });
 
+    it('opens Settings in a dedicated tab instead of a flaky inline frame', () => {
+      expect(manifest.options_ui).toEqual({ page: 'options.html', open_in_tab: true });
+    });
+
     it('ships the agreed commands with stale/blank unbound', () => {
       // Exact equality covers bindings, descriptions, retained unbound commands
       // and the Firefox-only vertical-tab toggle without a second copy of the table.
