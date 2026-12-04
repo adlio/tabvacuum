@@ -124,11 +124,13 @@ export function createSearchLauncher(api, search, {
   // Overlay needs a scriptable web page; everything else gets the window.
   const canOverlay = tab => isWebUrl(tab.url) && tab.active !== false;
 
-  function launch(tab) {
-    return serial(() => launchNow(tab, false));
+  // requireFocus: the keyboard shortcut. When the browser's own UI holds
+  // keyboard focus, the overlay can't get it, so Search opens as a window.
+  function launch(tab, { requireFocus = false } = {}) {
+    return serial(() => launchNow(tab, false, requireFocus));
   }
 
-  async function launchNow(tab, windowOnly) {
+  async function launchNow(tab, windowOnly, requireFocus = false) {
     tab ??= (await api.tabs.query({ active: true, lastFocusedWindow: true }))[0];
     if (!Number.isInteger(tab?.id)) throw new Error('There is no tab to search from.');
     const sessions = await load();
@@ -159,10 +161,13 @@ export function createSearchLauncher(api, search, {
       const session = { ...base, mode: 'overlay' };
       await save({ [token]: session });
       try {
+        // Injected at once, not at document idle, so Search opens over a page
+        // that is still loading. 'unfocused' mounts nothing and opens the window.
         const [injection] = await api.scripting.executeScript({
           target: { tabId: tab.id },
           func: overlay,
-          args: [token, session.id, searchUrl, extensionOrigin],
+          args: [token, session.id, searchUrl, extensionOrigin, { requireFocus }],
+          injectImmediately: true,
         });
         if (injection?.result !== 'mounted') throw new Error('Overlay did not mount.');
         if (injection.documentId) {

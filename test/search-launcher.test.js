@@ -524,7 +524,9 @@ function fakePage() {
   const win = new FakeElement('#window');
   win.top = win;
   const runtime = { id: EXT, sendMessage: vi.fn(async () => {}), onMessage: { addListener: vi.fn() } };
-  vi.stubGlobal('document', { documentElement, activeElement: input, createElement: tag => new FakeElement(tag) });
+  const doc = { documentElement, activeElement: input, createElement: tag => new FakeElement(tag), hasFocus: vi.fn(() => true) };
+  vi.stubGlobal('document', doc);
+  win.focus = vi.fn();
   vi.stubGlobal('window', win);
   vi.stubGlobal('browser', { runtime });
   const host = () => documentElement.children.find(c => c.tagName === 'tabvacuum-search');
@@ -533,7 +535,7 @@ function fakePage() {
     return { dialog, iframe: dialog.children[0] };
   };
   const closeListener = () => runtime.onMessage.addListener.mock.calls.at(-1)[0];
-  return { documentElement, input, win, runtime, host, parts, closeListener };
+  return { documentElement, input, win, runtime, host, parts, closeListener, doc };
 }
 
 const TOKEN = 'T'.repeat(43);
@@ -1819,5 +1821,100 @@ describe('expanded search sources', () => {
     expect(ctx.pinnedFilter).toEqual(pinned.pinnedFilter);
     const cleared = await env.send({ command: 'setSearchFilter', token, filter: null }, frame());
     expect(cleared).toEqual({ ok: true, pinnedFilter: null });
+  });
+});
+
+// Issue #27: Search must open with real keyboard focus in its query.
+describe('keyboard focus at launch', () => {
+  beforeEach(() => { delete globalThis.__tabvacuumSearch; delete globalThis.__tabvacuumCloseListener; delete globalThis.__tabvacuumClosedFocused; });
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+  it('injects at once, asking about focus only for the shortcut', async () => {
+    const { api, launcher } = setup();
+    await launcher.launch(await api.tabs.get(1));
+    await launcher.launch(await api.tabs.get(1), { requireFocus: true });
+    const [menu, shortcut] = api.scripting.executeScript.mock.calls.map(([call]) => call);
+    expect(menu.injectImmediately).toBe(true);
+    expect(menu.args[4]).toEqual({ requireFocus: false });
+    expect(shortcut.args[4]).toEqual({ requireFocus: true });
+  });
+
+  it('opens the Search window when browser UI holds focus, keeping no overlay session', async () => {
+    const { api, launcher, stored, windowToken } = setup();
+    api.scripting.executeScript.mockResolvedValueOnce([{ result: 'unfocused' }]);
+    expect(await launcher.launch(await api.tabs.get(1), { requireFocus: true })).toEqual({ mode: 'window' });
+    expect(api.windows.create).toHaveBeenCalledTimes(1);
+    expect(Object.keys(stored())).toEqual([windowToken()]);
+  });
+
+  it('mounts nothing when the page lacks focus and the shortcut asked', () => {
+    const page = fakePage();
+    page.doc.hasFocus.mockReturnValue(false);
+    expect(mountSearchOverlay(TOKEN, 's', SEARCH, 'moz-extension://uuid', { requireFocus: true })).toBe('unfocused');
+    expect(page.host()).toBeUndefined();
+    // The menu holds focus itself, so its launch never asks.
+    expect(mountSearchOverlay(TOKEN, 's', SEARCH, 'moz-extension://uuid')).toBe('mounted');
+  });
+
+  it('counts a focused Search frame as focus, so the shortcut reopens in place', () => {
+    const page = fakePage();
+    mount('first');
+    const { iframe } = page.parts(page.host());
+    const focus = focused => ({ source: iframe.contentWindow, origin: 'moz-extension://uuid', data: { type: 'tabvacuum:focus', focused } });
+    page.doc.hasFocus.mockReturnValue(false);
+    page.win.dispatch('message', { ...focus(true), source: {} }); // Not the frame.
+    expect(mountSearchOverlay(TOKEN, 'second', SEARCH, 'moz-extension://uuid', { requireFocus: true })).toBe('unfocused');
+    page.win.dispatch('message', focus(true));
+    expect(mountSearchOverlay(TOKEN, 'second', SEARCH, 'moz-extension://uuid', { requireFocus: true })).toBe('mounted');
+  });
+
+  it('counts a focused Search the background just closed to relaunch, briefly', () => {
+    vi.useFakeTimers();
+    const page = fakePage();
+    mount('first');
+    const { iframe } = page.parts(page.host());
+    page.win.dispatch('message', { source: iframe.contentWindow, origin: 'moz-extension://uuid', data: { type: 'tabvacuum:focus', focused: true } });
+    page.closeListener()({ type: 'tabvacuum:close', id: 'first' }, { id: EXT });
+    page.doc.hasFocus.mockReturnValue(false);
+    expect(mountSearchOverlay(TOKEN, 'second', SEARCH, 'moz-extension://uuid', { requireFocus: true })).toBe('mounted');
+    page.closeListener()({ type: 'tabvacuum:close', id: 'second' }, { id: EXT }); // Never focused.
+    expect(mountSearchOverlay(TOKEN, 'third', SEARCH, 'moz-extension://uuid', { requireFocus: true })).toBe('unfocused');
+  });
+
+  it('hides the page’s window blur while open, and only while open', () => {
+    const page = fakePage();
+    mount();
+    const stop = vi.fn();
+    page.win.dispatch('blur', { stopImmediatePropagation: stop });
+    expect(stop).toHaveBeenCalledTimes(1);
+    page.parts(page.host()).dialog.dispatch('cancel');
+    page.win.dispatch('blur', { stopImmediatePropagation: stop });
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('retakes focus a turn after the page takes it, at most ten times', () => {
+    vi.useFakeTimers();
+    const page = fakePage();
+    mount();
+    const { iframe } = page.parts(page.host());
+    iframe.focus.mockClear();
+    page.win.dispatch('focus', { target: page.input }); // A page element, not the window.
+    vi.runAllTimers();
+    expect(iframe.focus).not.toHaveBeenCalled();
+    for (let i = 0; i < 15; i++) { page.win.dispatch('focus'); vi.runAllTimers(); }
+    expect(iframe.focus).toHaveBeenCalledTimes(10);
+  });
+
+  it('takes focus back to the page on the user’s own dismissal only', () => {
+    const page = fakePage();
+    mount('a');
+    page.doc.hasFocus.mockReturnValue(false);
+    page.parts(page.host()).dialog.dispatch('cancel');
+    expect(page.win.focus).toHaveBeenCalledTimes(1);
+    mount('b');
+    page.closeListener()({ type: 'tabvacuum:close', id: 'b' }, { id: EXT }); // After an activation elsewhere.
+    mount('c');
+    page.win.dispatch('pagehide');
+    expect(page.win.focus).toHaveBeenCalledTimes(1);
   });
 });

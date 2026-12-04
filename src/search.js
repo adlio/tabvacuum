@@ -1423,6 +1423,12 @@ export function startSearch({ document, window, browser }) {
   } catch { /* Keep the guess. */ }
 
   if (embedded) {
+    // Whether Search has keyboard focus, for the shortcut pressed again in it
+    // (the overlay can't see into this frame). Carries nothing else.
+    const tellFocus = focused => window.parent.postMessage({ type: 'tabvacuum:focus', focused }, '*');
+    window.addEventListener('focus', () => tellFocus(true));
+    window.addEventListener('blur', () => tellFocus(false));
+    document.addEventListener('focusin', () => { if (document.hasFocus()) tellFocus(true); });
     // Untrusted until the backend accepts the token. Only the direct parent may offer one.
     window.addEventListener('message', event => {
       if (event.source !== window.parent) return;

@@ -31,8 +31,8 @@ search.installFocusTracking();
 const launcher = createSearchLauncher(browser, search);
 launcher.installCleanup();
 
-function openSearch(tab) {
-  return launcher.launch(tab).catch(() => {
+function openSearch(tab, options) {
+  return launcher.launch(tab, options).catch(() => {
     const message = "Could not open Search tabs. Try again from the Aaron's Tab Vacuum menu. For private windows, check that ATV is allowed to run there.";
     notify(message).catch(() => {});
     return { error: message };
@@ -425,7 +425,8 @@ browser.commands.onCommand.addListener(async (command, tab) => {
   }
   if (command === 'search-tabs') {
     // The command grants activeTab for the tab that was active when pressed.
-    await openSearch(tab);
+    // Only here is focus where the user pressed keys; the menu holds it itself.
+    await openSearch(tab, { requireFocus: true });
     return;
   }
   const commandActions = {

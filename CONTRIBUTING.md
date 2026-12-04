@@ -20,7 +20,7 @@ npm run lint           # Lint Firefox extension (web-ext lint)
 
 ## Browser test gate
 
-`npm run test:browsers` builds `dist/` once, then runs every real-browser suite in order: search (Firefox and Chromium), stale-tab cleanup (Firefox and Chromium), the Chromium last-activated age journal/restart check, and toolbar action feedback (Firefox and Chromium). The suites drive the actual built extensions — in-page palettes, protected-page fallback windows, native toolbar menus, and local fixture tabs — in fresh profiles. Success paths use real browser APIs; fault cases and accelerated age fixtures are labelled in the results. Test pages bind only to loopback.
+`npm run test:browsers` builds `dist/` once, then runs every real-browser suite in order: search and search focus (Firefox and Chromium), stale-tab cleanup (Firefox and Chromium), the Chromium last-activated age journal/restart check, and toolbar action feedback (Firefox and Chromium). The suites drive the actual built extensions — in-page palettes, protected-page fallback windows, native toolbar menus, and local fixture tabs — in fresh profiles. Success paths use real browser APIs; fault cases and accelerated age fixtures are labelled in the results. Test pages bind only to loopback.
 
 The duplicate-tab-prevention suite (`npm run test:dupes:firefox` / `npm run test:dupes:chromium`) is not yet wired into `test:browsers` — run it separately when touching duplicate-detection code.
 
@@ -31,6 +31,7 @@ The duplicate-tab-prevention suite (`npm run test:dupes:firefox` / `npm run test
 | Script | Covers |
 |---|---|
 | `npm run test:search:firefox` / `npm run test:search:chromium` | command palette: open, close-from-search, expanded History/Page-contents, and the privacy/lifecycle checks |
+| `npm run test:focus:firefox` / `npm run test:focus:chromium` | where Search opens and whether its query really has keyboard focus: address bar, find bar, restored address-bar focus, loading pages, pages that call `window.focus()`, protected pages, private windows, reopening. Native keys only; the query is never focused by the test. Pass the opens per scenario as an argument (default 5) |
 | `npm run test:stale:firefox` / `npm run test:stale:chromium` | stale-tab review and automatic cleanup |
 | `npm run test:age:chromium` | Chromium last-activated age tracking and the restart-safety journal |
 | `npm run test:feedback:firefox` / `npm run test:feedback:chromium` | toolbar action feedback and the period search shortcut |
