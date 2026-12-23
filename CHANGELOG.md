@@ -10,14 +10,17 @@ and the auto-generated GitHub release notes for each tag.
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-23
+
 ### Fixed
 - **Merge all windows** keeps tab group names and colors, and **Search** matches
   group names. Both needed the `tabGroups` permission, which was never requested.
   Firefox includes it. In Chrome it is optional: allow it under **Settings → Tab
-  Search → Tab groups**. Until then, merging groups says their names were not kept.
+  Search → Tab groups**. Until then, merging groups says their names were not kept
+  ([#31]).
 - **Most visited** and **Frequent & recent** sorting count visits to each tab's
   exact address. A page could count as never visited when newer pages under the same
-  address filled the history results.
+  address filled the history results ([#31]).
 
 ## [0.11.1] - 2026-12-04
 
@@ -319,7 +322,8 @@ and the auto-generated GitHub release notes for each tag.
   sort-tabs actions; frecency sort; ES-module background script; and the
   packaging scripts for Firefox and Chrome builds.
 
-[Unreleased]: https://github.com/adlio/tabvacuum/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/adlio/tabvacuum/compare/v0.11.2...HEAD
+[0.11.2]: https://github.com/adlio/tabvacuum/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/adlio/tabvacuum/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/adlio/tabvacuum/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/adlio/tabvacuum/compare/v0.10.0...v0.10.1
@@ -338,6 +342,7 @@ and the auto-generated GitHub release notes for each tag.
 [0.3.1]: https://github.com/adlio/tabvacuum/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/adlio/tabvacuum/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/adlio/tabvacuum/releases/tag/v0.2.0
+[#31]: https://github.com/adlio/tabvacuum/pull/31
 [#29]: https://github.com/adlio/tabvacuum/pull/29
 [#28]: https://github.com/adlio/tabvacuum/pull/28
 [#27]: https://github.com/adlio/tabvacuum/issues/27
