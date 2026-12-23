@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import {
-  DAY_MS, HOUR_MS, DEFAULT_THRESHOLD_MS, LEASE_TTL_MS, MAX_PREVIEWS, MAX_TRACKED_TABS, PREVIEW_TTL_MS,
+  DEFAULT_THRESHOLD_MS, LEASE_TTL_MS, MAX_PREVIEWS, MAX_TRACKED_TABS, PREVIEW_TTL_MS,
   autoCloseMessage, classifyTab, isLiveIntent, isPlausibleRun, isValidThreshold, isWholeLocalHour, lastViewedAt,
   manualCloseMessage, nextLocalHour, normalizeRule, observeTabs, planStale, pruneLeases, prunePreviews,
   readAgeStore, recordActivation, urlHash, validateRulePatch,
 } from '../src/stale-core.js';
+import { DAY_MS, HOUR_MS } from '../src/utils.js';
 
 const NOW = Date.UTC(2026, 9, 6, 12, 0, 0);
 const WEEK = 7 * DAY_MS;

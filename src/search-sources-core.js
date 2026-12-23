@@ -1,9 +1,7 @@
 // Pure helpers for expanded search sources (history and open-page content).
 // No browser APIs here, so every rule is unit-testable.
 import { rankTabs } from './search-core.js';
-import { isWebUrl, mapLimit, withTimeout } from './utils.js';
-
-export { mapLimit, withTimeout };
+import { isWebUrl } from './utils.js';
 
 export const MAX_QUERY_CHARS = 256;
 export const HISTORY_LIMIT = 100;

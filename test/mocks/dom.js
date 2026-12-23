@@ -152,6 +152,11 @@ export class El {
     return event;
   }
 
+  // For code that dispatches real Event objects.
+  dispatchEvent(event) {
+    return !this.dispatch(event.type).defaultPrevented;
+  }
+
   append(...nodes) {
     for (const node of nodes) {
       if (!node) continue;

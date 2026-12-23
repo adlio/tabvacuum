@@ -1,9 +1,7 @@
-// ESM background namespace helper.
-// Extension HTML pages load browser-polyfill.js directly via <script>.
-// Chrome's MV3 ES-module service worker cannot use importScripts, and
-// Chrome 127+ exposes Promise-returning chrome.* APIs natively, so aliasing
-// globalThis.browser = chrome keeps background modules browser.*-uniform.
-// Firefox provides native browser.* globally.
+// Gives every context a browser.* namespace. Firefox and recent Chrome provide
+// one; older Chrome has only chrome.*, which returns promises in every version
+// the manifest supports. Extension pages load this as a plain script before their
+// modules, and background.js imports it first, so it must work as both.
 if (typeof browser === 'undefined') {
   globalThis.browser = chrome;
 }

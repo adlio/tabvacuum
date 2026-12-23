@@ -5,7 +5,6 @@
 
 import { DAY_MS, HOUR_MS, isWebUrl } from './utils.js';
 
-export { DAY_MS, HOUR_MS, isWebUrl };
 export const DEFAULT_THRESHOLD_MS = 7 * DAY_MS;
 
 export const MAX_TRACKED_TABS = 10_000;  // per privacy context

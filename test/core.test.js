@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import {
-  normalizeUrl,
   isProtected,
   findDuplicates,
   planMerge,
@@ -9,11 +8,11 @@ import {
   validateGeneralSettings,
   findBlankTabs,
   isBlankTab,
-  parseCustomMatchers,
   computeFrecency,
   BLANK_NEW_TAB_URLS,
   BLANK_WELCOME_URLS,
 } from '../src/core.js';
+import { normalizeUrl, parseCustomMatchers } from '../src/duplicate-core.js';
 
 // ---------------------------------------------------------------------------
 // normalizeUrl

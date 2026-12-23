@@ -3,7 +3,8 @@
 // the worker or the whole browser.
 import { describe, it, expect, vi } from 'vitest';
 import { createStaleService, STALE_ALARM, PREVIEW_EXPIRED, RULE_CHANGED, OPEN_FAILED } from '../src/stale-service.js';
-import { DAY_MS, HOUR_MS, LEASE_TTL_MS, PREVIEW_TTL_MS, nextLocalHour } from '../src/stale-core.js';
+import { LEASE_TTL_MS, PREVIEW_TTL_MS, nextLocalHour } from '../src/stale-core.js';
+import { DAY_MS, HOUR_MS } from '../src/utils.js';
 
 const NOW = Date.UTC(2026, 9, 6, 12, 20, 0);
 const WEEK = 7 * DAY_MS;

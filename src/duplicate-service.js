@@ -1,5 +1,5 @@
 // duplicate-service.js — Browser wiring for opt-in duplicate-tab prevention
-// (R14). Rules live in core.js (judgeNewTab and friends); this module owns the
+// (R14). Rules live in duplicate-core.js (judgeNewTab and friends); this module owns the
 // tab events, session state and the switch itself.
 //
 // State lives in storage.session, one store per privacy context

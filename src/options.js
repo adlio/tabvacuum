@@ -151,11 +151,8 @@ export function startOptions({ document, window, browser, locale }) {
     const current = Number.parseInt(staleEls.value.value, 10);
     const next = Math.max(1, (Number.isFinite(current) ? current : 1) + delta);
     staleEls.value.value = String(next);
-    const dispatch = el => {
-      if (typeof el.dispatch === 'function') { el.dispatch('input'); el.dispatch('change'); }
-      else { el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
-    };
-    dispatch(staleEls.value);
+    staleEls.value.dispatchEvent(new Event('input', { bubbles: true }));
+    staleEls.value.dispatchEvent(new Event('change', { bubbles: true }));
   };
   $('stale-dec')?.addEventListener('click', () => stepStale(-1));
   $('stale-inc')?.addEventListener('click', () => stepStale(1));
@@ -169,8 +166,7 @@ export function startOptions({ document, window, browser, locale }) {
       if (!target || target.value === btn.dataset.val) return;
       target.value = btn.dataset.val;
       syncSegmented(btn.dataset.seg, target.value);
-      if (typeof target.dispatch === 'function') target.dispatch('change');
-      else target.dispatchEvent(new Event('change', { bubbles: true }));
+      target.dispatchEvent(new Event('change', { bubbles: true }));
     });
   }
 

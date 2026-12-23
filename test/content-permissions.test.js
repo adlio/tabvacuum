@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { startContentPermissions, startBookmarkPermissions, startTabGroupPermissions, CONTENT_ORIGINS } from '../src/content-permissions.js';
+import { startContentPermissions, startBookmarkPermissions, startTabGroupPermissions } from '../src/content-permissions.js';
+import { CONTENT_ORIGINS } from '../src/utils.js';
 
 const ORIGINS = { origins: ['http://*/*', 'https://*/*'] };
 const IDS = ['content-permissions', 'content-access-state', 'content-access-allow',
@@ -141,7 +142,7 @@ describe('content permission settings', () => {
 
   it('is loaded as a module after the polyfill with non-submitting permission buttons', () => {
     const html = readFileSync(new URL('../src/options.html', import.meta.url), 'utf8');
-    const polyfill = html.indexOf('<script src="browser-polyfill.js">');
+    const polyfill = html.indexOf('<script src="polyfill.js">');
     const module = html.indexOf('<script type="module" src="content-permissions.js">');
     expect(polyfill).toBeGreaterThan(-1);
     expect(module).toBeGreaterThan(polyfill);

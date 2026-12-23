@@ -102,7 +102,7 @@ tools to tame tab sprawl without leaving the browser.
 
 - **R8.1**: Manifest V3 (current standard for both Firefox and Chrome).
 - **R8.2**: Cross-browser: Firefox and Chrome (including Chromium-based browsers like Edge, Brave, etc).
-- **R8.3**: Use `browser.*` API namespace with `webextension-polyfill` for Chrome compatibility.
+- **R8.3**: Use the `browser.*` API namespace. On Chrome versions without it, `src/polyfill.js` points `browser` at Chrome's promise-based `chrome.*` API.
 - **R8.4**: Separate manifest files per browser where needed (Firefox uses background scripts; Chrome uses service workers).
 - **R8.5**: Minimal build step: a script to assemble browser-specific `dist/` directories from shared source.
 

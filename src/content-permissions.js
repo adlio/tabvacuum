@@ -4,8 +4,6 @@
 
 import { BOOKMARK_PERMISSION, CONTENT_ORIGINS, TAB_GROUP_PERMISSION } from './utils.js';
 
-export { CONTENT_ORIGINS };
-
 const CONTENT = {
   ids: {
     root: 'content-permissions',

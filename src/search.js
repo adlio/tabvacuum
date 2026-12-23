@@ -1,5 +1,5 @@
 import {
-  SOURCE_NAMES, composeSearchResults, differsFromDefault, normalizeSources, scopeSources, scopeSuggestions, scopeWord, startingSources,
+  MAX_QUERY_CHARS, SOURCE_NAMES, composeSearchResults, differsFromDefault, normalizeSources, scopeSources, scopeSuggestions, scopeWord, startingSources,
 } from './search-sources-core.js';
 import { rankTabs } from './search-core.js';
 import {
@@ -15,7 +15,6 @@ const MAX_TOKEN_LENGTH = 512;
 // from winning by posting first; the backend decides which token is real.
 const MAX_INIT_ATTEMPTS = 16;
 const INIT_TIMEOUT_MS = 5000;
-const MAX_SOURCE_QUERY = 256;
 const SOURCE_DELAY_MS = 250;
 // search: typing in the query. tabs: the tab menu, acting on the highlight.
 // select: checking several tabs to close together.
@@ -99,7 +98,7 @@ export function startSearch({ document, window, browser }) {
   // Starts from the saved default once the first context arrives (R15).
   const sources = { tabs: true, bookmarks: false, history: false, content: false };
   let sourcesChosen = false;
-  // Session-only persistent filter (T58): { query, sources } or null.
+  // Session-only persistent filter: { query, sources } or null.
   let pinnedFilter = null;
   let pinnedApplied = false;
   // A scope word's chip: { entry, before } where before is what the row showed.
@@ -188,7 +187,7 @@ export function startSearch({ document, window, browser }) {
   // Over-long queries are never truncated and sent as if complete.
   const sourceQuery = () => {
     const text = searchText();
-    return token && (extrasOn() || counting()) && text.length <= MAX_SOURCE_QUERY ? text : '';
+    return token && (extrasOn() || counting()) && text.length <= MAX_QUERY_CHARS ? text : '';
   };
   const selectedKey = () => results[selected]?.key;
   const isShown = element => Boolean(element) && !element.hidden && !(holders.get(element) ?? []).some(holder => holder.hidden);
@@ -270,7 +269,7 @@ export function startSearch({ document, window, browser }) {
     const names = andList(extraNames());
     const text = searchText();
     if (!text) return `Type to search ${names}`;
-    if (text.length > MAX_SOURCE_QUERY) return `Bookmarks, history and contents support queries up to ${MAX_SOURCE_QUERY} characters`;
+    if (text.length > MAX_QUERY_CHARS) return `Bookmarks, history and contents support queries up to ${MAX_QUERY_CHARS} characters`;
     if (sourceBusy) return `Searching ${names}…`;
     return [
       sources.bookmarks && bookmarkPhrase(extras.coverage.bookmarks),

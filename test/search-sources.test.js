@@ -1,10 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   normalizeQuery, normalizeSources, isSafeWebUrl, selectHistory, contentSkipReason, readContentResult,
-  mapLimit, withTimeout, MAX_QUERY_CHARS, HISTORY_LIMIT, composeSearchResults,
+  MAX_QUERY_CHARS, HISTORY_LIMIT, composeSearchResults,
   buildBookmarkIndex, searchBookmarkIndex, sourceCounts, scopeWord, scopeSuggestions, scopeSources,
   normalizeDefaultSources, startingSources, differsFromDefault, BOOKMARK_LIMIT,
 } from '../src/search-sources-core.js';
+import { mapLimit, withTimeout } from '../src/utils.js';
 import { rankTabs } from '../src/search-core.js';
 
 describe('search source rules', () => {
