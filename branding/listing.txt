@@ -58,6 +58,9 @@ To change a shortcut, open Chrome's Extensions page and choose Keyboard shortcut
 Support link (both stores)
 https://github.com/adlio/tabvacuum/issues
 
+Release notes (0.11.2)
+Merge all windows now keeps tab group names and colors, and Search matches group names. In Chrome, first allow tab group access under Settings > Tab Search > Tab groups; Firefox includes it. Most visited and Frequent & recent sorting now count visits to each tab's exact address, so a page you visit often no longer drops to the end. New permission: tab groups (optional in Chrome).
+
 Release notes (0.11.1)
 Opening Search with the keyboard shortcut now reliably puts focus in the query box even from the address bar, find bar, or still-loading pages. Settings now opens in its own full browser tab (fixing Firefox's blank inline Preferences panel) with a redesigned layout, integrated Bookmark and Page-contents access inside Tab Search, and clearer Duplicate Tabs options ("Ask before switching"). Live keyboard shortcuts now appear across Settings with inline shortcut editing on Firefox and a direct shortcuts link on Chrome. You can also configure the Sort tabs shortcut to sort immediately with your preferred order (defaulting to Frequent & recent) or open the Sort menu. No new permissions.
 
