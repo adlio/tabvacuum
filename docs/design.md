@@ -1,122 +1,53 @@
 # TabVacuum - Design Document
 
-## Architecture
+## Overview
 
-TabVacuum is a cross-browser Manifest V3 WebExtension (R8.1-R8.2). Core logic lives in
-pure functions that are unit-testable without a browser. Thin wiring layers call browser
-APIs and delegate to the core functions. A minimal build step assembles browser-specific
-distributions.
-
-## Cross-Browser Strategy (R8.2-R8.5)
-
-### API Namespace
-
-All source code uses the `browser.*` namespace. Chrome compatibility is provided by
-[webextension-polyfill](https://github.com/nicedoc/webextension-polyfill), which maps
-`browser.*` (with Promises) to Chrome's `chrome.*` API.
-
-### Background Execution
-
-Firefox MV3 supports background scripts (event pages). Chrome MV3 requires service
-workers. The core logic is identical; only the manifest `background` key differs:
-
-- **Firefox**: `"background": { "scripts": ["browser-polyfill.js", "background.js"] }`
-- **Chrome**: `"background": { "service_worker": "background.js" }` (polyfill bundled)
-
-### Manifest Files
-
-Two manifest files share all fields except `background` and `browser_specific_settings`:
-
-- `src/manifest.firefox.json` — includes `browser_specific_settings.gecko`
-- `src/manifest.chrome.json` — includes `service_worker` background
-
-The build script copies the appropriate manifest to `dist/<browser>/manifest.json`.
-
-## File Tree
+TabVacuum is a Manifest V3 extension for Firefox and Chrome (R8). Decisions live in pure
+modules that take tabs and settings and return a plan. Thin services call the browser,
+run the plan and report the result. `AGENTS.md` maps the modules.
 
 ```
-tabvacuum/
-  src/
-    manifest.firefox.json
-    manifest.chrome.json
-    background.js           ← Wiring: message listener, menus, commands, notifications
-    core.js                 ← Pure functions: all tab operation logic
-    popup.html
-    popup.js
-    popup.css
-    options.html
-    options.js
-    options.css
-    icons/
-      icon-48.png
-      icon-96.png
-  test/
-    core.test.js            ← Vitest unit tests for core.js
-    mocks/
-      browser.js            ← Manual browser API mock
-  scripts/
-    build.js                ← Assembles dist/firefox/ and dist/chrome/
-  dist/                     ← Build output (gitignored)
-    firefox/
-    chrome/
-  docs/
-    prd.md
-    design.md
-    tasks.md
-  .github/
-    workflows/
-      ci.yml                ← PR checks: lint + test
-      release.yml           ← Tag-triggered: build, GitHub Release, publish to stores
-  package.json              ← Vitest, web-ext, chrome-webstore-upload-cli
-  vitest.config.js
-  AGENTS.md
-  README.md
+popup button, context menu or shortcut
+  → background.js loads settings and queries tabs
+  → a pure function returns the tabs to close or move, and a message
+  → background.js carries out the plan and posts one notification
+  → the popup closes on success, or shows the failure inline (R6.4)
 ```
 
-## Manifest (R8.1)
+**Messages.** The popup and Settings send `{ command, ...params }` with
+`runtime.sendMessage`. `background.js` accepts those commands only from `popup.html` and
+`options.html`. Search and the Ask first prompt run elsewhere and authorize their own
+messages, as described below. Replies use `sendResponse` with `return true`, because older
+Chrome versions ignore a promise returned from the listener.
 
-Firefox example (Chrome is identical except `background` and no `browser_specific_settings`):
+**Browser differences.** Source code uses `browser.*` throughout; Chrome versions without
+it get it from a polyfill that loads first. The manifests are separate files:
 
-```json
-{
-  "manifest_version": 3,
-  "name": "TabVacuum",
-  "version": "0.1.0",
-  "description": "Power-user tab cleanup: close duplicates, merge windows, sort tabs, prune stale tabs.",
-  "permissions": ["tabs", "history", "notifications", "storage", "contextMenus"],
-  "action": {
-    "default_popup": "popup.html",
-    "default_icon": { "48": "icons/icon-48.png", "96": "icons/icon-96.png" }
-  },
-  "options_ui": { "page": "options.html" },
-  "background": { "scripts": ["browser-polyfill.js", "background.js"] },
-  "browser_specific_settings": {
-    "gecko": { "id": "tabvacuum@adlio" }
-  },
-  "commands": {
-    "close-duplicates": {
-      "suggested_key": { "default": "Alt+Shift+D" },
-      "description": "Close duplicate tabs"
-    },
-    "merge-windows": {
-      "suggested_key": { "default": "Alt+Shift+M" },
-      "description": "Merge all windows"
-    },
-    "sort-tabs": {
-      "suggested_key": { "default": "Alt+Shift+S" },
-      "description": "Sort tabs"
-    },
-    "search-tabs": {
-      "suggested_key": { "default": "Ctrl+Shift+Period", "mac": "Command+Shift+Period" },
-      "description": "Search tabs"
-    },
-    "close-stale": { "description": "Close stale tabs" },
-    "close-blank": { "description": "Close blank tabs" }
-  }
-}
-```
+| | Firefox | Chrome |
+|---|---|---|
+| Background | event page (`background.scripts`) | service worker |
+| Private windows | shared background | separate worker (`incognito: "split"`) |
+| Context menu | on tabs | on the toolbar icon |
+| Vertical tabs (R13) | command and `browserSettings` permission | not available |
+| Tab groups | `tabGroups` required | `tabGroups` optional |
 
-### Permissions Rationale
+**Build and release.** `scripts/build.js` copies `src/` to `dist/firefox/` and
+`dist/chrome/` and writes each manifest with the version from `package.json`. Pushing a
+`v*` tag runs `.github/workflows/release.yml`, which builds, creates the GitHub Release
+and publishes to both stores.
+
+### Required GitHub Secrets
+
+| Secret | Environment | Purpose |
+|---|---|---|
+| `WEB_EXT_API_KEY` | Firefox | AMO API key |
+| `WEB_EXT_API_SECRET` | Firefox | AMO API secret |
+| `CHROME_EXTENSION_ID` | Chrome | Chrome Web Store extension ID |
+| `CHROME_CLIENT_ID` | Chrome | Google OAuth2 client ID |
+| `CHROME_CLIENT_SECRET` | Chrome | Google OAuth2 client secret |
+| `CHROME_REFRESH_TOKEN` | Chrome | Google OAuth2 refresh token |
+
+## Permissions
 
 | Permission | Why |
 |---|---|
@@ -131,219 +62,6 @@ Firefox example (Chrome is identical except `background` and no `browser_specifi
 | `tabGroups` (required in Firefox, optional in Chrome) | Keep group names and colors when merging windows, and match group names in Search. Firefox shows no prompt for it. Chrome warns "View and manage your tab groups", and a new required warning disables an installed extension until the user accepts, so there it is requested from Settings; without it, Merge windows says names and colors were not kept |
 | optional `http://*/*`, `https://*/*` | Contents: read text of already-loaded pages, requested from Settings only (R12.4) |
 | optional `bookmarks` | Bookmarks source (R15). Optional, so an update shows no new warning and Chrome never disables the extension; requested on first use (R15.8). The browser's prompt says "Read and change your bookmarks" (Chrome) or "Read and modify bookmarks" (Firefox), since neither offers read-only access; Search only reads them |
-
-## Module Design
-
-### core.js — Pure Functions (R9.1)
-
-All business logic lives here. Functions accept data (arrays of tab objects, settings
-objects) and return results. They never call `browser.*` directly. This makes them
-trivially unit-testable.
-
-```js
-// core.js exports:
-
-export function findDuplicates(tabs, settings)
-// Input: array of tab objects, settings
-// Returns: { toClose: number[], message: string }
-
-export function planMerge(windows, targetWindowId)
-// Input: array of window objects (with tabs), target window ID
-// Returns: { moves: [{tabIds, windowId, index}], emptyWindowIds: number[], message: string }
-
-export function planSort(tabs, criteria, direction)
-// Input: array of tab objects, criteria string, direction string
-// Returns: { moves: [{tabId, index}], message: string }
-// For visitCount criteria, caller must enrich tabs with visitCount before calling
-
-// Stale cleanup uses stale-core.js planStale(tabs, records, context),
-// with an explicit clock and manual/automatic policy. See the 0.6.0 section.
-
-export function isProtected(tab, settings)
-// Input: single tab object, settings
-// Returns: boolean
-
-export function normalizeUrl(url, settings)
-// Input: URL string, settings
-// Returns: normalized URL string
-```
-
-### background.js — Wiring Layer
-
-Calls browser APIs, passes data to core.js functions, executes the returned plans.
-
-```js
-import { findDuplicates, planMerge, planSort } from './core.js';
-
-async function closeDuplicates() {
-  const settings = await getSettings();
-  const tabs = await browser.tabs.query({});
-  const { toClose, message } = findDuplicates(tabs, settings);
-  if (toClose.length) await browser.tabs.remove(toClose);
-  return { message };
-}
-
-async function mergeWindows() {
-  const windows = await browser.windows.getAll({ populate: true });
-  const focused = await browser.windows.getCurrent();
-  const { moves, emptyWindowIds, message } = planMerge(windows, focused.id);
-  for (const m of moves) await browser.tabs.move(m.tabIds, { windowId: m.windowId, index: m.index });
-  for (const id of emptyWindowIds) await browser.windows.remove(id);
-  return { message };
-}
-```
-
-**Settings** — loads defaults, merges with `browser.storage.local`:
-
-```js
-const DEFAULTS = {
-  staleThresholdMs: 7 * 24 * 60 * 60 * 1000,
-  ignoreFragments: false,
-  ignoreQueryParams: false,
-  skipPinned: true,
-  skipAudible: true,
-  lastSortCriteria: "url",
-  lastSortDirection: "asc",
-};
-```
-
-**Message listener** — popup and options pages communicate via `browser.runtime.sendMessage`. This routing sketch is abbreviated: the implementation first checks the trusted extension-page sender and uses the Chrome-compatible asynchronous response wrapper. Embedded search frames cannot invoke these commands.
-
-```js
-browser.runtime.onMessage.addListener((msg) => {
-  switch (msg.command) {
-    case "closeDuplicates": return closeDuplicates();
-    case "mergeWindows":    return mergeWindows();
-    case "sortTabs":        return sortTabs(msg.criteria, msg.direction);
-    case "getStaleState": return stale.getState(msg.windowId);
-    case "closeStalePreview": return stale.closePreview(msg.windowId, msg.previewId);
-    case "getSettings":     return getSettings();
-    case "saveSettings":    return saveSettings(msg.settings);
-  }
-});
-```
-
-**Context menus** (R6.2) — registered on install. Both browsers auto-group multiple
-items under the extension name:
-
-```js
-const menuApi = browser.contextMenus || browser.menus;
-menuApi.create({ id: "tv-dupes",  title: "Close Duplicate Tabs", contexts: ["tab"] });
-menuApi.create({ id: "tv-merge",  title: "Merge All Windows",    contexts: ["tab"] });
-menuApi.create({ id: "tv-sort",   title: "Sort Tabs",            contexts: ["tab"] });
-menuApi.create({ id: "tv-sort-url",    parentId: "tv-sort", title: "by URL",           contexts: ["tab"] });
-menuApi.create({ id: "tv-sort-title",  parentId: "tv-sort", title: "by Title",         contexts: ["tab"] });
-menuApi.create({ id: "tv-sort-last",   parentId: "tv-sort", title: "by Last Accessed", contexts: ["tab"] });
-menuApi.create({ id: "tv-sort-visit",  parentId: "tv-sort", title: "by Visit Count",   contexts: ["tab"] });
-menuApi.create({ id: "tv-stale",  title: "Review Stale Tabs…",   contexts: ["tab"] });
-```
-
-**Notifications** (R6.4):
-
-```js
-function notify(message) {
-  browser.notifications.create({ type: "basic", title: "TabVacuum", message });
-}
-```
-
-### popup.html / popup.js
-
-Minimal HTML with action buttons and a sort-criteria dropdown with direction
-toggle. JS sends messages to background. While Sort, Merge or a cleanup action is
-pending, the status area shows an action label and spinner, and further action commands are ignored.
-On success or a zero-match no-op the popup closes and the background posts the
-outcome as a native notification (R6.4). A genuine failure stays inline in the status
-area. If the notification cannot be delivered, the background still returns the
-actual completion result, which an open popup shows inline rather than as a failure.
-Search-palette closing is separate: it stays open and reports inline.
-
-### options.html / options.js
-
-Form fields bound to settings from R5.2. On change, sends `saveSettings` message to
-background. On load, sends `getSettings` to populate form. ~40 lines of HTML, ~30 lines of JS.
-
-## Data Flow
-
-```
-User action (popup button / context menu / keyboard shortcut)
-  → background.js receives command
-  → loads current settings from storage
-  → queries tabs/windows via browser APIs
-  → calls core.js pure function with data + settings
-  → core.js returns plan (IDs to close, moves to make, message)
-  → background.js executes plan via browser APIs
-  → posts the outcome as a native notification (zero matches = informational)
-  → returns { message } to caller (notification failure never rewrites the result)
-  → popup closes on success/no-op, or shows a genuine failure inline
-```
-
-## Testing Strategy (R9)
-
-### Unit Tests (Vitest)
-
-All `core.js` functions are pure and testable without browser mocks:
-
-```js
-// test/core.test.js
-import { findDuplicates, isProtected, normalizeUrl } from '../src/core.js';
-
-test('findDuplicates closes newer duplicate', () => {
-  const tabs = [
-    { id: 1, url: 'https://example.com', active: false, pinned: false, audible: false },
-    { id: 2, url: 'https://example.com', active: false, pinned: false, audible: false },
-  ];
-  const { toClose } = findDuplicates(tabs, { ignoreFragments: false, ignoreQueryParams: false, skipPinned: true, skipAudible: true });
-  expect(toClose).toEqual([2]);
-});
-```
-
-For `background.js` and service wiring (message listener, context menus, storage, alarms), each test suite constructs a lightweight manual mock of `browser.*` with `vi.fn()` stubs for the APIs it exercises, without third-party mock libraries.
-
-### Linting
-
-`web-ext lint --source-dir dist/firefox/` validates manifest structure, permissions, and
-common errors. Runs in CI (R9.3).
-
-## Build Script (R8.5)
-
-`scripts/build.js` (Node.js, no dependencies beyond `fs`):
-
-1. Creates `dist/firefox/` and `dist/chrome/`
-2. Copies all `src/` files (except manifests) into both directories
-3. Copies `src/manifest.firefox.json` → `dist/firefox/manifest.json`
-4. Copies `src/manifest.chrome.json` → `dist/chrome/manifest.json`
-5. Downloads or copies `webextension-polyfill` into both dist directories
-
-## CI/CD (R10)
-
-### ci.yml — PR Checks
-
-Triggers on pull requests. Runs:
-1. `npm ci`
-2. `npx vitest run` (unit tests)
-3. `node scripts/build.js` (verify build succeeds)
-4. `npx web-ext lint --source-dir dist/firefox/`
-
-### release.yml — Tag-Triggered Release
-
-Triggers on `v*` tags. Runs:
-1. All CI checks
-2. `node scripts/build.js`
-3. Zips `dist/firefox/` and `dist/chrome/`
-4. Creates GitHub Release with both zips attached
-5. Publishes to Firefox Add-ons via `web-ext sign` (R10.1)
-6. Publishes to Chrome Web Store via `chrome-webstore-upload-cli` (R10.2)
-
-### Required GitHub Secrets
-
-| Secret | Environment | Purpose |
-|---|---|---|
-| `WEB_EXT_API_KEY` | Firefox | AMO API key |
-| `WEB_EXT_API_SECRET` | Firefox | AMO API secret |
-| `CHROME_EXTENSION_ID` | Chrome | Chrome Web Store extension ID |
-| `CHROME_CLIENT_ID` | Chrome | Google OAuth2 client ID |
-| `CHROME_CLIENT_SECRET` | Chrome | Google OAuth2 client secret |
-| `CHROME_REFRESH_TOKEN` | Chrome | Google OAuth2 refresh token |
 
 ## Sort-by-Visit-Count Performance Note (R3.1d)
 
@@ -434,9 +152,17 @@ So Search calls `permissions.request` synchronously in the click handler wheneve
 
 **Native acceptance (`scripts/test-search-sources.mjs`, `--sources-only`).** Both harnesses seed bookmarks and history only in the throwaway profile and cover: the prompt or Settings path from the overlay and the window, a grant arriving while Search is open, folder/separator/bookmarklet/`file:` filtering, a URL in two folders, ★, Tabs off with an open bookmark, opening a bookmark, Save as default and its reset, the `@` list, `@b`/`@all`/`@types`, Backspace restore, paste, counts that keep the highlight, 105 history matches reading 100+, double Enter on the include action, one-time tips, handoff with Bookmarks on and Tabs off, private windows, revoke while open, `getTree()` on 10,000 bookmarks, and whether a Ctrl+K remap reaches the extension. Input-method composition is covered by unit tests only.
 
-## Stale-tab review and opt-in scheduling (0.6.0 candidate, R4–R7)
+## Stale-tab review and opt-in scheduling (R4–R7)
 
-The main menu's Stale Tabs row is a disclosure, not a destructive action. Popup and Settings share the threshold and opt-in through the trusted background messages in `docs/automatic-stale-tab-cleanup.code-task.md`. The enabled title and scheduled caption use the user's approved wording. The manual count plans for now; the caption plans for the scheduler's next run. A higher projected count is explained inside the disclosure. Settings and popup failures do not remove access to disabling automation.
+The main menu's Stale Tabs row is a disclosure, not a destructive action. Popup and Settings share the threshold and opt-in through these trusted background messages:
+
+- `getStaleState` returns the saved rule, the next automatic run, a preview, and `ageBasis` (`viewed` on Firefox, `activated` on Chrome), which picks the wording for tab ages. A private window gets no automatic count.
+- `setStaleRule` saves only the threshold and opt-in. The general `saveSettings` sends those fields through the same validation and rescheduling.
+- `closeStalePreview` takes a preview ID, never tab IDs from the UI.
+- `staleEditor` holds a lease while someone edits the rule. The UI renews it every 5 seconds and it expires after 15, so a lost page can't block automation.
+- `consumeStaleIntent` tells a popup opened by the shortcut or context menu to expand Stale Tabs, once.
+
+The enabled title and scheduled caption use fixed wording (R4.6). The manual count plans for now; the caption plans for the scheduler's next run. A higher projected count is explained inside the disclosure. Settings and popup failures do not remove access to disabling automation.
 
 `stale-core.js` owns deterministic threshold validation, conservative age evaluation, manual/automatic protection policies, whole-local-hour arithmetic, bounded record validation, preview/lease expiry and actual-result messages. `stale-service.js` owns browser calls, event ordering, previews, leases, one-shot opening intent, preference updates and alarms. The former zero-fallback `findStaleTabs` export and immediate `closeStaleTabs` message are removed. Existing command IDs and assigned shortcuts remain; stale keyboard/context actions open the same toolbar controls through `action.openPopup`, or report a non-destructive opening error.
 
@@ -485,7 +211,7 @@ What the design takes from it:
 
 ### Design
 
-`core.js` holds the rules as pure functions: `newTabRecord` (what to remember at creation, and whether the tab is never judged), `noteTabUrl`, `isStillNew`, `isNeverUrl`, `validateDuplicateSettings`, and `judgeNewTab`, which returns `switch` (with the match), `keep`, `ignore` or `wait`. It never calls the bulk-closing filters; it applies R7.1 itself. `duplicate-service.js` owns the events, state and the switch. `background.js` installs its listeners synchronously at top level, like the stale service, so a sleeping Chromium worker still hears the event that wakes it.
+`duplicate-core.js` holds the rules as pure functions: `newTabRecord` (what to remember at creation, and whether the tab is never judged), `noteTabUrl`, `isStillNew`, `isNeverUrl`, `validateDuplicateSettings`, and `judgeNewTab`, which returns `switch` (with the match), `keep`, `ignore` or `wait`. It never calls the bulk-closing filters; it applies R7.1 itself. `duplicate-service.js` owns the events, state and the switch. `background.js` installs its listeners synchronously at top level, like the stale service, so a sleeping Chromium worker still hears the event that wakes it.
 
 State is in `storage.session` under `dupe.normal` and `dupe.private`: per-tab creation records, recent window creations, the 60 s keep records, Search's 5 s allowances and the startup quiet deadline. Chromium split-incognito workers each write only their own key; Firefox's one background keys by `tab.incognito`. All reads and writes run on one serial queue in event order, and the store is loaded once per worker. Settings are read from `storage.local` and cached until `storage.onChanged`. Nothing is written while the feature is off.
 
@@ -499,7 +225,7 @@ Not covered by the probe and left to real-browser acceptance tests: native Dupli
 
 ### Ask first (R14.11)
 
-`core.js` adds `dupeAction` (mode to action), `isAskPageUrl`, `authorizeAskMessage`, `askOutcome` and `addAskEntry`. The service turns a `switch` verdict into a prompt in Ask first mode: it records `{matchId, url, key, ctx, title}` under the tab ID in the store's `asking` map (at most 50, oldest dropped and simply kept), marks the record `asking`, and navigates the tab to `ask.html` with `tabs.update`. A failed navigation keeps the tab.
+`duplicate-core.js` adds `dupeAction` (mode to action), `isAskPageUrl`, `authorizeAskMessage`, `askOutcome` and `addAskEntry`. The service turns a `switch` verdict into a prompt in Ask first mode: it records `{matchId, url, key, ctx, title}` under the tab ID in the store's `asking` map (at most 50, oldest dropped and simply kept), marks the record `asking`, and navigates the tab to `ask.html` with `tabs.update`. A failed navigation keeps the tab.
 
 `ask.html`/`ask.js` ask the background `dupeAskInfo` and send `dupeAskChoice` with only `switch` or `keep`. `background.js` routes those two commands to the service before the popup/options trust check; the service accepts them only from this extension's `ask.html` in a tab that has a prompt entry, and takes the URL and the open copy from the entry. Switch re-reads the open copy (`askOutcome`): same page, container and context, or the tab keeps its page instead. Keep both returns the URL to the page, which calls `location.replace(url)`, so the tab's history holds the page and not the prompt.
 
