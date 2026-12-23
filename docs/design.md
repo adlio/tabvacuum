@@ -121,13 +121,14 @@ Firefox example (Chrome is identical except `background` and no `browser_specifi
 | Permission | Why |
 |---|---|
 | `tabs` | Access `tab.url`, `tab.title`, `tab.lastAccessed` (R1-R4) |
-| `history` | Access `visitCount` for sort-by-visit-count (R3.1d) |
+| `history` | Count visits for sort-by-visit-count and frecency (R3.1d); search history (R12.3) |
 | `contextMenus` | Tab context menu (R6.2). Chrome uses `contextMenus`; Firefox supports both `contextMenus` and `menus` |
 | `notifications` | Outcome feedback for popup, context menu and shortcut actions (R6.4) |
 | `storage` | Persist user settings (R5.3), the saved default sources and Search hint state (R15.3, R15.10) |
 | `activeTab`, `scripting` | Inject the Search overlay into the page Search opens over (R11), and read loaded pages for Contents (R12.5) |
 | `alarms` | Scheduled stale-tab cleanup (R4, 0.6.0) |
 | `browserSettings` (Firefox only) | Toggle native vertical tabs (R13) |
+| `tabGroups` (required in Firefox, optional in Chrome) | Keep group names and colors when merging windows, and match group names in Search. Firefox shows no prompt for it. Chrome warns "View and manage your tab groups", and a new required warning disables an installed extension until the user accepts, so there it is requested from Settings; without it, Merge windows says names and colors were not kept |
 | optional `http://*/*`, `https://*/*` | Contents: read text of already-loaded pages, requested from Settings only (R12.4) |
 | optional `bookmarks` | Bookmarks source (R15). Optional, so an update shows no new warning and Chrome never disables the extension; requested on first use (R15.8). The browser's prompt says "Read and change your bookmarks" (Chrome) or "Read and modify bookmarks" (Firefox), since neither offers read-only access; Search only reads them |
 
@@ -346,12 +347,12 @@ Triggers on `v*` tags. Runs:
 
 ## Sort-by-Visit-Count Performance Note (R3.1d)
 
-Sorting by visit count requires one `history.search({ text: url, maxResults: 1 })`
-call per tab. For 100 tabs this means 100 API calls. In practice this completes
-in <500ms since it's a local SQLite lookup, but it is the slowest sort path.
-All other sort criteria use data already present on the `Tab` object. The history
-lookups happen in `background.js` before calling `core.planSort()`, which receives
-tabs already enriched with `visitCount`.
+Sorting by visit count or frecency makes one `history.getVisits({ url })` call per
+unique unpinned web URL, with bounded concurrency, a per-URL timeout and a total
+time budget. `history.search` is not used: it matches text and returns the most
+recent pages first, so newer pages under the same address can push the page itself
+out of the results. The lookups happen in `background.js` before calling
+`core.planSort()`, which receives tabs already enriched with `visitCount`.
 
 ## Centered Tab Search (R11)
 

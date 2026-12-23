@@ -6,6 +6,8 @@ export const DAY_MS = 24 * HOUR_MS;
 export const CONTENT_ORIGINS = Object.freeze(['http://*/*', 'https://*/*']);
 export const BOOKMARK_PERMISSION = Object.freeze({ permissions: ['bookmarks'] });
 
+export const TAB_GROUP_PERMISSION = Object.freeze({ permissions: ['tabGroups'] });
+
 export const errorText = err => String(err?.message ?? err ?? 'Unknown error');
 
 export const isWebUrl = url => typeof url === 'string' && /^https?:\/\//i.test(url);

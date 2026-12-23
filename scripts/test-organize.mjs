@@ -1,0 +1,205 @@
+// Real-browser checks for Merge windows and history-based sorting, against the
+// built extension. Unit tests mock the browser APIs, so they cannot notice a
+// missing manifest permission or how each browser's history search ranks pages.
+//
+// Usage, from the package root after `npm run build`:
+//   node scripts/test-organize.mjs firefox|chromium
+// Env: FIREFOX_BINARY and GECKODRIVER (default: browsers/ under KIROCREW_SCRATCH or
+//   TMPDIR), CHROMIUM_BINARY (default: Playwright's), TABVACUUM_DIST (a different
+//   build directory to test). Runs headless.
+//
+// Chromium's tab group access is optional and its permission dialog cannot be
+// answered headless. So Chromium merges once with the build as shipped, then with
+// a copy whose manifest already grants the same permission.
+//
+// A second, throwaway "observer" extension sets up tabs and groups and reads
+// them back, so results never depend on the permissions of the build under test.
+import { cp, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { checker, until } from './test-browser-fixtures.mjs';
+
+const BROWSER = process.argv[2];
+if (!['firefox', 'chromium'].includes(BROWSER)) throw new Error('usage: node scripts/test-organize.mjs firefox|chromium');
+const dist = path.resolve(process.env.TABVACUUM_DIST || (BROWSER === 'firefox' ? 'dist/firefox' : 'dist/chrome'));
+const work = await mkdtemp(path.join(tmpdir(), 'tabvacuum-organize-'));
+
+const server = createServer((req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.end(`<!doctype html><title>Page ${req.url.replace(/[^\w/-]/g, '')}</title>`);
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const base = `http://127.0.0.1:${server.address().port}`;
+
+const observerDir = path.join(work, 'observer');
+await mkdir(observerDir);
+await writeFile(path.join(observerDir, 'manifest.json'), JSON.stringify({
+  manifest_version: 3, name: 'Tab Vacuum test observer', version: '1.0',
+  permissions: ['tabs', 'tabGroups', 'history'],
+  background: BROWSER === 'firefox' ? { scripts: ['background.js'] } : { service_worker: 'background.js' },
+  browser_specific_settings: { gecko: { id: 'observer@tabvacuum.test' } },
+}));
+await writeFile(path.join(observerDir, 'background.js'), 'globalThis.ready = true;\n');
+await writeFile(path.join(observerDir, 'page.html'), '<!doctype html><title>observer</title>');
+
+const { check, finish } = checker();
+let B;
+try {
+  await session(dist, async () => {
+    console.log(`INFO ${BROWSER} ${B.version}`);
+    await visitSort();
+    await mergeGroups({ allowed: BROWSER === 'firefox' });
+  });
+  if (BROWSER === 'chromium') {
+    const granted = path.join(work, 'granted');
+    await cp(dist, granted, { recursive: true });
+    const manifest = JSON.parse(await readFile(path.join(granted, 'manifest.json'), 'utf8'));
+    check(manifest.optional_permissions?.includes('tabGroups'), 'tab group access can be requested');
+    manifest.permissions.push('tabGroups');
+    manifest.optional_permissions = manifest.optional_permissions.filter(name => name !== 'tabGroups');
+    await writeFile(path.join(granted, 'manifest.json'), JSON.stringify(manifest));
+    await session(granted, () => mergeGroups({ allowed: true }));
+  }
+} finally {
+  server.close();
+  await rm(work, { recursive: true, force: true }).catch(() => {});
+}
+finish({ browser: BROWSER });
+
+async function session(build, run) {
+  B = BROWSER === 'firefox' ? await firefoxAdapter(build) : await chromiumAdapter(build);
+  try { await run(); } finally { await B.quit().catch(() => {}); }
+}
+
+// A homepage visited far more often than its newer subpages must sort first.
+async function visitSort() {
+  const home = `${base}/`;
+  const rare = `${base}/rare`;
+  const loads = [];
+  for (let i = 0; i < 12; i++) loads.push(home, `${base}/between`);
+  await B.visit([...loads, rare]);
+  await B.observer(`for (const url of args) await api.tabs.create({ url, active: false });
+    for (let i = 0; i < 100; i++) {
+      const tabs = await api.tabs.query({});
+      if (args.every(url => tabs.some(t => t.url === url && t.status === 'complete'))) return true;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    throw new Error('Tabs did not load.');`, [rare, home]);
+  // The homepage tab stays open while 12 pages below it are visited, so a
+  // "most recent matches" history search no longer returns the homepage.
+  await B.visit(Array.from({ length: 12 }, (_, i) => `${base}/newer-${i}`));
+  const visits = await B.observer(`const out = {};
+    for (const url of args) out[url] = (await api.history.getVisits({ url })).length;
+    return out;`, [home, rare]);
+  const search = await B.observer(`const found = await api.history.search({ text: args, startTime: 0, maxResults: 10 });
+    return { results: found.length, includesPage: found.some(item => item.url === args) };`, home);
+  console.log(`INFO visits: homepage ${visits[home]}, rare page ${visits[rare]}; 10-result history search for the homepage: ${JSON.stringify(search)}`);
+  for (const criteria of ['visitCount', 'frecency']) {
+    const reply = await B.send({ command: 'sortTabs', criteria, direction: 'desc' });
+    const order = await B.observer(`return (await api.tabs.query({})).sort((a, b) => a.index - b.index).map(t => t.url);`);
+    const web = order.filter(url => url.startsWith(base)).map(url => url.slice(base.length));
+    check(web.indexOf('/') !== -1 && web.indexOf('/') < web.indexOf('/rare'), `${criteria}: the most visited page sorts first`, { reply, web });
+  }
+}
+
+// Merging moves a named, colored group between windows. With tab group access it
+// keeps both; without it the group survives and the result says what was lost.
+async function mergeGroups({ allowed }) {
+  await B.observer(`
+    const win = await api.windows.create({ url: args });
+    const tabs = await api.tabs.query({ windowId: win.id });
+    const groupId = await api.tabs.group({ tabIds: tabs.slice(0, 2).map(t => t.id), createProperties: { windowId: win.id } });
+    await api.tabGroups.update(groupId, { title: 'Work', color: 'green' });`, [`${base}/g1`, `${base}/g2`, `${base}/solo`]);
+  await B.focusMain();
+  const read = `return (await api.tabGroups.query({})).map(g => ({ title: g.title, color: g.color }));`;
+  const before = await B.observer(read);
+  const reply = await B.send({ command: 'mergeWindows' });
+  const after = await B.observer(read);
+  console.log(`INFO groups before ${JSON.stringify(before)}, after ${JSON.stringify(after)}, ATV sees tabGroups: ${await B.hasTabGroups()}`);
+  if (allowed) {
+    check(after.length === 1 && after[0].title === 'Work' && after[0].color === 'green', 'merge keeps the group name and color', { reply, after });
+    check(/^Merged 2 windows \(\d+ tabs\)$/.test(reply.message), 'merge reports a plain result', reply);
+  } else {
+    check(after.length === 1 && /allow tab group access in Settings/.test(reply.message), 'merge without access keeps the group and says how to keep names', { reply, after });
+  }
+}
+
+async function chromiumAdapter(build) {
+  const { chromium } = await import('playwright');
+  const context = await chromium.launchPersistentContext(await mkdtemp(path.join(work, 'profile-')), {
+    headless: true, executablePath: process.env.CHROMIUM_BINARY || chromium.executablePath(),
+    args: [`--disable-extensions-except=${build},${observerDir}`, `--load-extension=${build},${observerDir}`],
+  });
+  const names = new Map();
+  for (let i = 0; i < 100 && names.size < 2; i++) {
+    for (const worker of context.serviceWorkers()) {
+      names.set(await worker.evaluate(() => (globalThis.ready ? 'observer' : 'atv')), worker);
+    }
+    if (names.size < 2) await new Promise(r => setTimeout(r, 100));
+  }
+  const page = await context.newPage();
+  await page.goto(names.get('atv').url().replace('background.js', 'options.html'));
+  const visitor = await context.newPage();
+  return {
+    version: context.browser()?.version() ?? 'unknown',
+    send: message => page.evaluate(m => chrome.runtime.sendMessage(m), message),
+    hasTabGroups: () => page.evaluate(() => Boolean(chrome.tabGroups)),
+    observer: (body, args = null) => names.get('observer').evaluate(
+      `(async (api, args) => { ${body} })(chrome, ${JSON.stringify(args)})`),
+    visit: async urls => { for (const url of urls) await visitor.goto(url); },
+    focusMain: () => page.bringToFront(),
+    quit: () => context.close(),
+  };
+}
+
+async function firefoxAdapter(build) {
+  const { Builder } = await import('selenium-webdriver');
+  const firefox = (await import('selenium-webdriver/firefox.js')).default;
+  const browsers = path.join(process.env.KIROCREW_SCRATCH || process.env.TMPDIR || '', 'browsers');
+  const binary = process.env.FIREFOX_BINARY || path.join(browsers, 'firefox/firefox');
+  const driverPath = process.env.GECKODRIVER || path.join(browsers, 'geckodriver');
+  const ids = { 'tabvacuum@adlio': 'a3906219-0180-4fa2-a2d8-a90270e6e501', 'observer@tabvacuum.test': 'a3906219-0180-4fa2-a2d8-a90270e6e502' };
+  const options = new firefox.Options().setBinary(binary).addArguments('-headless')
+    .setPreference('browser.startup.homepage_override.mstone', 'ignore')
+    .setPreference('extensions.webextensions.uuids', JSON.stringify(ids));
+  const driver = await new Builder().forBrowser('firefox').setFirefoxOptions(options)
+    .setFirefoxService(new firefox.ServiceBuilder(driverPath).addArguments('--allow-system-access')).build();
+  await driver.manage().setTimeouts({ script: 60_000 });
+  await driver.installAddon(build, true);
+  await driver.installAddon(observerDir, true);
+  // WebDriver may not navigate to extension pages, so the browser itself opens them.
+  const open = async url => {
+    const known = new Set(await driver.getAllWindowHandles());
+    await driver.setContext('chrome');
+    await driver.executeScript(`gBrowser.selectedTab = gBrowser.addTrustedTab(arguments[0]);`, url);
+    await driver.setContext('content');
+    let handle;
+    await until(async () => (handle = (await driver.getAllWindowHandles()).find(h => !known.has(h))), `opened ${url}`);
+    await driver.switchTo().window(handle);
+    await until(async () => (await driver.getCurrentUrl()) === url && await driver.executeScript('return document.readyState') === 'complete', `loaded ${url}`);
+    return handle;
+  };
+  const visitor = await driver.getWindowHandle();
+  const main = await open(`moz-extension://${ids['tabvacuum@adlio']}/options.html`);
+  const observer = await open(`moz-extension://${ids['observer@tabvacuum.test']}/page.html`);
+  // Results cross as JSON, so page objects never need structured access here.
+  const run = async (handle, body, args) => {
+    await driver.switchTo().window(handle);
+    const reply = await driver.executeAsyncScript(`const done = arguments[arguments.length - 1];
+      const api = window.wrappedJSObject?.browser ?? browser; const args = JSON.parse(arguments[0]);
+      (async () => { ${body} })().then(v => done(JSON.stringify({ value: v ?? null })), e => done(JSON.stringify({ error: String(e) })));`, JSON.stringify(args ?? null));
+    const { value, error } = JSON.parse(reply);
+    if (error) throw new Error(error);
+    return value;
+  };
+  return {
+    version: (await driver.getCapabilities()).get('browserVersion'),
+    send: message => run(main, 'return await api.runtime.sendMessage(args);', message),
+    hasTabGroups: () => run(main, 'return Boolean(api.tabGroups);'),
+    observer: (body, args) => run(observer, body, args),
+    visit: async urls => { await driver.switchTo().window(visitor); for (const url of urls) await driver.get(url); },
+    focusMain: () => run(observer, `const t = await api.tabs.getCurrent(); await api.windows.update(t.windowId, { focused: true });`),
+    quit: () => driver.quit(),
+  };
+}

@@ -10,6 +10,15 @@ and the auto-generated GitHub release notes for each tag.
 
 ## [Unreleased]
 
+### Fixed
+- **Merge all windows** keeps tab group names and colors, and **Search** matches
+  group names. Both needed the `tabGroups` permission, which was never requested.
+  Firefox includes it. In Chrome it is optional: allow it under **Settings → Tab
+  Search → Tab groups**. Until then, merging groups says their names were not kept.
+- **Most visited** and **Frequent & recent** sorting count visits to each tab's
+  exact address. A page could count as never visited when newer pages under the same
+  address filled the history results.
+
 ## [0.11.1] - 2026-12-04
 
 ### Added

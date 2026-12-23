@@ -11,7 +11,7 @@
     "96": "icons/icon-96.png",
     "128": "icons/icon-128.png"
   },
-  "permissions": ["tabs", "history", "notifications", "storage", "contextMenus", "activeTab", "scripting", "alarms", "browserSettings"],
+  "permissions": ["tabs", "history", "notifications", "storage", "contextMenus", "activeTab", "scripting", "alarms", "tabGroups", "browserSettings"],
   "optional_permissions": ["bookmarks", "http://*/*", "https://*/*"],
   "web_accessible_resources": [
     { "resources": ["search.html"], "matches": ["http://*/*", "https://*/*"] }

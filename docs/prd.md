@@ -45,7 +45,7 @@ tools to tame tab sprawl without leaving the browser.
   - **R3.1a**: URL (alpha or reverse alpha)
   - **R3.1b**: Title (alpha or reverse alpha)
   - **R3.1c**: Last Accessed (most recent first)
-  - **R3.1d**: Visit Count (most visited first, using `history.search()` visitCount)
+  - **R3.1d**: Visit Count (most visited first, counting `history.getVisits()` for the tab's exact URL)
 - **R3.2**: Pinned tabs are never moved. Sorting applies only to unpinned tabs.
 - **R3.3**: The sort applies to the current window only.
 - **R3.4**: Display the sort criteria used after the operation (e.g., "Sorted 28 tabs by URL").

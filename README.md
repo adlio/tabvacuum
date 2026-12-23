@@ -10,7 +10,7 @@ Aaron's Tab Vacuum (ATV) is a browser extension for power-user tab management. F
 - **Search tabs** — fuzzy search across all your open tabs by title, URL, or tab group name, with exact matches ranked first. Arrow keys to highlight, Enter to switch, Escape to dismiss. An empty query shows your 10 most recently used tabs. Pin a search filter to keep it across reopenings for the current session, or search your bookmarks, browsing history, and loaded page text.
 - **Close duplicate tabs** — find tabs that share a URL and close the extras, across every window (with a live count badge in the toolbar menu).
 - **Prevent duplicate tabs** (opt-in) — stop a duplicate from opening in the first place: switch straight to the tab that's already open, or ask before switching.
-- **Merge all windows** — pull every tab into your current window while preserving tab groups.
+- **Merge all windows** — pull every tab into your current window while preserving tab groups. In Chrome, keeping group names and colors needs tab group access, which you allow in Settings.
 - **Sort tabs** — by domain-normalized URL (grouping `http`/`https`, case, and `www.` together), title, last accessed, visit count, or Frequent & recent (visit frequency combined with recency), in either direction, while keeping tab groups contiguous.
 - **Close stale tabs** — review tabs you haven't touched in a while and close them, or opt in to automatic hourly cleanup.
 - **Close blank tabs** — clear out new-tab pages, welcome pages, and search engine homepages (with a live count badge in the toolbar menu).
@@ -112,13 +112,13 @@ Open from the **Settings** button in the toolbar menu, or from your browser's ex
 
 - **Duplicate Tabs:** prevent duplicate tabs (Switch automatically or Ask before switching, plus a never-list) and shared URL-matching rules (ignore fragments, ignore query parameters)
 - **Stale Tabs:** inactivity threshold (default: 7 days) and optional hourly automatic cleanup
-- **Tab Search:** window scope, default search sources, and inline optional access for bookmarks and page contents
+- **Tab Search:** window scope, default search sources, and inline optional access for bookmarks, page contents and (Chrome) tab groups
 - **Protection & Blank Tabs:** skip pinned or audio-playing tabs, blank-tab categories, and custom URLs/patterns
 - **Keyboard Shortcuts:** live display of every binding, with inline shortcut editing on Firefox and a direct link to Chrome's shortcuts page on Chrome
 
 ## Permissions and privacy
 
-ATV only accesses the current page's content after you explicitly invoke search on it, and runs no content scripts that are always on. Search results, history matches, and duplicate-tab checks stay inside the extension — the web page you're viewing can't read your query, your other tab titles, or your URLs. Searching the text of your open pages and searching your bookmarks each need a separate, optional permission: website access is granted from Settings, and bookmark access when you first turn Bookmarks on (or from Settings). Your browser's bookmark prompt mentions changing bookmarks because browsers offer no read-only bookmark access, but ATV only reads them. Nothing is sent off your device, and there's no background index of anything you've browsed. Duplicate-tab prevention and stale-tab tracking use only permissions the extension already has (`tabs`, `storage`, `notifications`, `alarms`); no new permission is requested for either. Private-window results and activity are always kept separate from normal-window data and are never mixed together.
+ATV only accesses the current page's content after you explicitly invoke search on it, and runs no content scripts that are always on. Search results, history matches, and duplicate-tab checks stay inside the extension — the web page you're viewing can't read your query, your other tab titles, or your URLs. Searching the text of your open pages and searching your bookmarks each need a separate, optional permission: website access is granted from Settings, and bookmark access when you first turn Bookmarks on (or from Settings). Your browser's bookmark prompt mentions changing bookmarks because browsers offer no read-only bookmark access, but ATV only reads them. Nothing is sent off your device, and there's no background index of anything you've browsed. Duplicate-tab prevention and stale-tab tracking use only permissions the extension already has (`tabs`, `storage`, `notifications`, `alarms`); no new permission is requested for either. Tab group names and colors use the `tabGroups` permission: Firefox includes it, and Chrome asks only when you allow it in Settings. Private-window results and activity are always kept separate from normal-window data and are never mixed together.
 
 For the full permission-by-permission breakdown and the isolation mechanics, see [`docs/design.md`](docs/design.md#centered-tab-search-r11).
 

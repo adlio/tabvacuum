@@ -20,7 +20,7 @@ npm run lint           # Lint Firefox extension (web-ext lint)
 
 ## Browser test gate
 
-`npm run test:browsers` builds `dist/` once, then runs every real-browser suite in order: search and search focus (Firefox and Chromium), stale-tab cleanup (Firefox and Chromium), the Chromium last-activated age journal/restart check, and toolbar action feedback (Firefox and Chromium). The suites drive the actual built extensions — in-page palettes, protected-page fallback windows, native toolbar menus, and local fixture tabs — in fresh profiles. Success paths use real browser APIs; fault cases and accelerated age fixtures are labelled in the results. Test pages bind only to loopback.
+`npm run test:browsers` builds `dist/` once, then runs every real-browser suite in order: search and search focus (Firefox and Chromium), stale-tab cleanup (Firefox and Chromium), the Chromium last-activated age journal/restart check, toolbar action feedback (Firefox and Chromium), and window merging and history sorting (Firefox and Chromium). The suites drive the actual built extensions — in-page palettes, protected-page fallback windows, native toolbar menus, and local fixture tabs — in fresh profiles. Success paths use real browser APIs; fault cases and accelerated age fixtures are labelled in the results. Test pages bind only to loopback.
 
 The duplicate-tab-prevention suite (`npm run test:dupes:firefox` / `npm run test:dupes:chromium`) is not yet wired into `test:browsers` — run it separately when touching duplicate-detection code.
 
@@ -35,6 +35,7 @@ The duplicate-tab-prevention suite (`npm run test:dupes:firefox` / `npm run test
 | `npm run test:stale:firefox` / `npm run test:stale:chromium` | stale-tab review and automatic cleanup |
 | `npm run test:age:chromium` | Chromium last-activated age tracking and the restart-safety journal |
 | `npm run test:feedback:firefox` / `npm run test:feedback:chromium` | toolbar action feedback and the period search shortcut |
+| `npm run test:organize:firefox` / `npm run test:organize:chromium` | Merge windows keeps group names and colors, and history sorts count the right page. Headless; needs no Xvfb |
 | `npm run test:dupes:firefox` / `npm run test:dupes:chromium` | duplicate-tab prevention: Switch mode, Ask first, the never-list, and the bulk/restore heuristics |
 
 `npm run test:firefox` and `npm run test:chromium` keep their previous meaning: build, then run that browser's search suite. Narrow a search suite further by passing a flag, e.g. `npm run test:search:firefox -- --acceptance-only` (also `--closing-only` and `--expanded-only`).

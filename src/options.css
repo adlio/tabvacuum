@@ -684,6 +684,12 @@ a:focus-visible {
   background: var(--success);
 }
 
+.perm-row[hidden] {
+  display: none;
+}
+
+.perm-row[data-state="allowed"] #group-access-allow,
+.perm-row[data-state="denied"] #group-access-revoke,
 .perm-row[data-state="allowed"] #bookmark-access-allow,
 .perm-row[data-state="allowed"] #content-access-allow,
 .perm-row[data-state="denied"] #bookmark-access-revoke,

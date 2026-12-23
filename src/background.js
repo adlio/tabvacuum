@@ -11,12 +11,9 @@ import { createSearchLauncher } from './search-launcher.js';
 import { createStaleService, OPEN_FAILED } from './stale-service.js';
 import { createDuplicateService } from './duplicate-service.js';
 
-// Bounded history-enrichment limits for visit-count and frecency sorting (R3.1d).
-// A 365-day lookback covers every frecency decay bucket (<1d, <7d, <30d, >=30d)
-// while letting the browser range-prune older history; concurrency, per-URL
-// timeout and total wall-time budget guarantee sorting never hangs.
-const HISTORY_SORT_LOOKBACK_MS = 365 * DAY_MS;
-const HISTORY_SORT_MAX_RESULTS = 10;
+// Bounded history-enrichment limits for visit-count and frecency sorting (R3.1d):
+// concurrency, per-URL timeout and total wall-time budget guarantee sorting
+// never hangs.
 const HISTORY_SORT_CONCURRENCY = 8;
 const HISTORY_SORT_ITEM_TIMEOUT_MS = 500;
 const HISTORY_SORT_BUDGET_MS = 2500;
@@ -101,6 +98,13 @@ async function notify(message) {
 
 const stale = createStaleService(browser, { notify });
 stale.install();
+
+const GROUP_ACCESS_HINT = 'Tab group names and colors were not kept. To keep them next time, allow tab group access in Settings > Tab Search.';
+
+// Chrome asks for tab group access separately (optional permission); Firefox
+// includes it. Without it the tabGroups API is absent.
+const lacksGroupAccess = () => !browser.tabGroups &&
+  Boolean(browser.runtime.getManifest?.()?.optional_permissions?.includes('tabGroups'));
 
 const SORT_INTENT_KEY = 'sort.openPopupIntent';
 const SORT_INTENT_TTL_MS = 15_000;
@@ -251,7 +255,7 @@ async function mergeWindows() {
     }
   }
 
-  return { message };
+  return { message: sourceGroups.length && lacksGroupAccess() ? `${message}. ${GROUP_ACCESS_HINT}` : message };
 }
 
 async function enrichTabsWithHistory(tabs, criteria, now) {
@@ -260,7 +264,6 @@ async function enrichTabsWithHistory(tabs, criteria, now) {
   const uniqueUrls = [...new Set(eligible.map(tab => tab.url))];
   const stats = new Map();
   if (uniqueUrls.length) {
-    const startTime = Math.max(0, now - HISTORY_SORT_LOOKBACK_MS);
     const deadline = now + HISTORY_SORT_BUDGET_MS;
     const controller = new AbortController();
     const budgetTimer = setTimeout(() => controller.abort(), HISTORY_SORT_BUDGET_MS);
@@ -269,15 +272,18 @@ async function enrichTabsWithHistory(tabs, criteria, now) {
         const remaining = deadline - Date.now();
         if (remaining <= 0) { controller.abort(); return; }
         try {
-          const results = await withTimeout(
-            browser.history.search({ text: url, startTime, maxResults: HISTORY_SORT_MAX_RESULTS }),
+          // getVisits looks up this exact URL. history.search matches text and
+          // returns the most recent pages first, so newer pages under the same
+          // address can push out the page itself.
+          const visits = await withTimeout(
+            browser.history.getVisits({ url }),
             Math.min(HISTORY_SORT_ITEM_TIMEOUT_MS, remaining),
           );
-          const item = Array.isArray(results) ? results.find(r => r?.url === url) : undefined;
-          const visitCount = item?.visitCount || 0;
-          const frecency = criteria === 'frecency'
-            ? computeFrecency(visitCount, item?.lastVisitTime || 0, now)
+          const visitCount = Array.isArray(visits) ? visits.length : 0;
+          const lastVisitTime = visitCount
+            ? visits.reduce((latest, visit) => Math.max(latest, visit?.visitTime || 0), 0)
             : 0;
+          const frecency = criteria === 'frecency' ? computeFrecency(visitCount, lastVisitTime, now) : 0;
           stats.set(url, { visitCount, frecency });
         } catch {
           stats.set(url, { visitCount: 0, frecency: 0 });

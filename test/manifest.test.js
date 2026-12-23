@@ -9,7 +9,9 @@ const PERMISSIONS = ['tabs', 'history', 'notifications', 'storage', 'contextMenu
 // Vertical-tab toggling is Firefox-only: browser.browserSettings.verticalTabs
 // exists on Firefox 142+ and needs the browserSettings permission, which Chrome
 // does not define. So Firefox carries the extra permission and its command.
-const FIREFOX_PERMISSIONS = [...PERMISSIONS, 'browserSettings'];
+// Firefox grants tabGroups without a prompt. Chrome warns about it, and a new
+// required warning disables the extension on update, so there it is optional.
+const FIREFOX_PERMISSIONS = [...PERMISSIONS, 'browserSettings', 'tabGroups'];
 const COMMANDS = {
   'close-duplicates': { suggested_key: { default: 'Alt+Shift+D' }, description: 'Close duplicate tabs' },
   'merge-windows': { suggested_key: { default: 'Alt+Shift+M' }, description: 'Merge all windows' },
@@ -42,7 +44,7 @@ for (const browser of ['firefox', 'chrome']) {
       // Bookmarks (R15) is an optional API permission in both browsers; Firefox lists it beside the origins.
       const origins = manifest[field].filter(item => item !== 'bookmarks');
       expect([...origins].sort()).toEqual([...ORIGINS].sort());
-      if (browser === 'chrome') expect(manifest.optional_permissions).toEqual(['bookmarks']);
+      if (browser === 'chrome') expect(manifest.optional_permissions).toEqual(['bookmarks', 'tabGroups']);
       else { expect(manifest.optional_permissions).toContain('bookmarks'); expect(manifest.optional_host_permissions).toBeUndefined(); }
       expect(manifest.permissions).not.toContain('bookmarks');
       expect(manifest.web_accessible_resources).toEqual([{ resources: ['search.html'], matches: ORIGINS }]);
