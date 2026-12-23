@@ -16,7 +16,7 @@ Aaron's Tab Vacuum (ATV) is a browser extension for power-user tab management. F
 - **Close blank tabs** — clear out new-tab pages, welcome pages, and search engine homepages (with a live count badge in the toolbar menu).
 - **Toggle vertical tabs** (Firefox only) — flip Firefox's tab bar between the horizontal strip and the native vertical sidebar with one keystroke.
 
-Every action is available from the toolbar popup (which also includes a direct **Settings** button), the tab right-click menu, and keyboard shortcuts. Actions report what happened through a system notification, or inline in the popup if it's still open.
+Search, sorting, merging and cleanup are in the toolbar popup and have keyboard shortcuts. Everything there except Search is also in the right-click menu: on a tab in Firefox, or on the ATV toolbar icon in Chrome. Vertical tabs is shortcut-only. A system notification tells you what each action did, and the popup shows any failure.
 
 ## Install
 
@@ -60,35 +60,27 @@ In Chrome you can set **Search tabs** to Cmd+K or Ctrl+K. Firefox accepts that k
 
 ## Tab search
 
-Open search from the toolbar menu or its keyboard shortcut. It opens a centered search box over the current page — type to filter your open tabs by title or URL, use arrow keys (or j/k) to move the highlight, and press Enter to switch to a tab. Press **x** or click a row's **×** to close it without leaving search; press **m** to select several tabs and close them together.
+Search opens over the current page, or in its own small window where extensions can't run. Type to filter, use the arrow keys to choose, and press Enter to switch. It covers every window unless you limit it to the current one in Settings.
 
-By default search covers every window; switch to the current window only from Settings.
+Press **Tab** to move from the search box into the results. There, arrows or `j`/`k` move, `x` closes the highlighted tab, and `m` starts selecting several tabs to close together. You can also click a row's **×** at any time.
 
 ### Search sources
 
-Search can look in four places: **Tabs**, **Bookmarks**, **History**, and **Contents** (the text of pages you already have open). The buttons under the search box show which are on; click one to turn it on or off for this search, and at least one always stays on. From the keyboard, press Shift+Tab from the search box to reach the buttons, then use the arrow keys and Space or Enter. Your query is kept when you change sources.
+The buttons under the search box turn four sources on or off for the current search. To search just one from the keyboard, type its scope word and a space before anything else:
 
-You can also switch sources by typing a **scope word** as the whole query, followed by a space:
+| Source | Scope word | What it searches |
+|---|---|---|
+| **Tabs** | `@tabs` or `@t` | open tabs, by title, URL or group name |
+| **Bookmarks** | `@bookmarks` or `@b` | bookmark titles and URLs |
+| **History** | `@history` or `@h` | titles and URLs of pages you've visited; not available in private windows |
+| **Contents** | `@contents` or `@c` | text of pages already loaded in your tabs |
+| All four | `@all` or `@a` | everything above |
 
-| Type | Searches |
-|---|---|
-| `@tabs` or `@t` | open tabs only |
-| `@bookmarks` or `@b` | bookmarks only |
-| `@history` or `@h` | history only |
-| `@contents` or `@c` | page contents only |
-| `@all` or `@a` | every source, page contents included |
+Typing `@` lists the scope words. To remove one, press Backspace in an empty search box.
 
-The word turns into a label beside the search box, such as "Only bookmarks ×". Typing `@` lists the scope words: pick one with the arrow keys and Enter or Tab, so `@book` then Tab searches only bookmarks. Backspace right after the label appears puts the word back as text; otherwise Backspace in an empty search box removes the label. Pasted text never turns into a label, and ordinary queries such as `@types` stay text.
+Each page appears once, and an open tab that's also bookmarked shows a ★. A source that's off shows how many results it would add. Search starts with Tabs only; **Save as default** keeps a different choice, except Contents, which is always chosen per search.
 
-Results are grouped as open tabs, then bookmarks, then history, and each page appears once: an open tab that is also bookmarked shows as the tab with a ★. A source that's off shows how many extra results it would add, such as "Bookmarks 3" (or "50+" for bookmarks and "100+" for history). When nothing matches, search tells you what would, for example "No open tabs match. 3 bookmarks and 12 history pages do.", and **Include them** (or Enter) adds those sources for this search.
-
-Search starts with Tabs only. Source changes last for one search; when the buttons differ from your default, **Save as default** keeps them for next time, and **Search by default** in Settings shows or resets that choice. Contents can be turned on for a single search but can't be saved as a default. In a private window, history isn't searched or counted.
-
-- **Bookmarks** are matched by title and URL, with each result showing its folder, such as "Bookmarks bar › Work". Enter opens the bookmark, or switches to it if it's already open. Search only reads bookmarks; it never edits or deletes them. The first time you turn Bookmarks on, the browser asks for bookmark access. In Firefox, search over a web page can't show that prompt, so it offers **Enable in Settings** instead: allow bookmark access there, return to search, and Bookmarks turns on. You can remove the access from Settings.
-- **History** searches the titles and URLs of pages you've visited, across your full stored history. Enter opens the page, or switches to it if it's already open. Search never deletes history.
-- **Contents** searches the text of pages already loaded in your tabs; it doesn't load sleeping tabs. It needs website access, which you grant from Settings (**Enable in Settings**, then **Allow website access**); granting access alone never starts a scan.
-
-See [`docs/design.md`](docs/design.md#centered-tab-search-r11) for the search architecture and the privacy/isolation mechanics, and [Search sources](docs/design.md#search-sources-r15-issue-24) for how sources, scope words and counts work.
+Bookmarks and Contents need extra access. The browser asks for bookmark access when you first turn Bookmarks on, though over a web page in Firefox you allow it in Settings instead. Website access for Contents is always allowed from Settings. You can remove either one there. Search never edits or deletes bookmarks or history.
 
 ## Stale tabs
 
@@ -96,15 +88,17 @@ Choose **Stale Tabs** from the toolbar menu to expand a review panel: set how lo
 
 Turn on **Automatically close stale tabs** in the panel or in Settings to have ATV close qualifying tabs once an hour, with no further confirmation. It's off by default, including after an upgrade, and the toolbar tells you when it's on and roughly when the next automatic close will happen. Either mode always protects the active tab in every window, the last tab in a window, and (optionally) pinned or audio-playing tabs.
 
-Closing is not archiving — your browser's native "Reopen Closed Tab" command may bring a page back, but unsaved page state isn't guaranteed to survive. See [`docs/design.md`](docs/design.md#stale-tab-review-and-opt-in-scheduling-060-candidate-r4r7) for how age is tracked across restarts and the scheduling mechanics.
+Closing is not archiving — your browser's native "Reopen Closed Tab" command may bring a page back, but unsaved page state isn't guaranteed to survive. See the [design notes](docs/design.md#stale-tab-review-and-opt-in-scheduling-r4r7) for how age is tracked and cleanup is scheduled.
 
 ## Duplicate tabs
 
-**Close duplicate tabs** is a one-shot action: it finds tabs that already share a URL and closes the extras.
+**Close duplicate tabs** finds tabs that already share a URL and closes the extras.
 
-**Prevent duplicate tabs**, in Settings, stops a new duplicate before it settles in: turn it on and a new tab that opens a page you already have open switches you to that tab and closes the new one instead, about a quarter second after it opens. Copies you make on purpose are left alone — Duplicate Tab, a link to the same page, pages opened by ATV's own search, and reopening a closed tab within a minute (so Reopen Closed Tab undoes a switch) — and a bulk open (three or more tabs in quick succession) is never touched. Set **When it happens** to **Ask first** to get an "Already open" prompt with **Switch** and **Keep both** instead of an automatic switch. A **Never on these sites** list (one URL prefix, host name, or `/regex/` per line) excludes sites you don't want this for. No extra browser permission is needed for either mode.
+**Prevent duplicate tabs**, in Settings, acts as a new tab opens: if the page is already open, ATV switches to that tab and closes the new one. Choose **Ask first** to decide each time instead.
 
-See [`docs/design.md`](docs/design.md#duplicate-tab-prevention-r14-issue-20) for the detection rules and the duplicate/bulk heuristics.
+ATV leaves copies you make on purpose alone, such as Duplicate Tab, a link to the page you're on, or several tabs opened at once. If it closes a tab you wanted, Reopen Closed Tab within a minute brings it back to stay. List sites to skip under **Never on these sites**, one URL prefix, host name or `/regex/` per line.
+
+See the [design notes](docs/design.md#duplicate-tab-prevention-r14-issue-20) for the detection rules.
 
 ## Settings
 
@@ -118,9 +112,12 @@ Open from the **Settings** button in the toolbar menu, or from your browser's ex
 
 ## Permissions and privacy
 
-ATV only accesses the current page's content after you explicitly invoke search on it, and runs no content scripts that are always on. Search results, history matches, and duplicate-tab checks stay inside the extension — the web page you're viewing can't read your query, your other tab titles, or your URLs. Searching the text of your open pages and searching your bookmarks each need a separate, optional permission: website access is granted from Settings, and bookmark access when you first turn Bookmarks on (or from Settings). Your browser's bookmark prompt mentions changing bookmarks because browsers offer no read-only bookmark access, but ATV only reads them. Nothing is sent off your device, and there's no background index of anything you've browsed. Duplicate-tab prevention and stale-tab tracking use only permissions the extension already has (`tabs`, `storage`, `notifications`, `alarms`); no new permission is requested for either. Tab group names and colors use the `tabGroups` permission: Firefox includes it, and Chrome asks only when you allow it in Settings. Private-window results and activity are always kept separate from normal-window data and are never mixed together.
+- **Nothing leaves your device.** ATV has no analytics and keeps no index of your browsing or copy of your bookmarks.
+- **Web pages can't see your search.** Your query, tab titles and URLs stay inside the extension. No script runs on a page until you open Search on it or search its contents.
+- **Private windows stay separate** from normal ones.
+- **Extra access is optional.** Bookmarks, page contents and, in Chrome, tab group names each ask first, and you can remove access in Settings. The bookmark prompt mentions changing bookmarks because browsers offer no read-only access; ATV only reads them.
 
-For the full permission-by-permission breakdown and the isolation mechanics, see [`docs/design.md`](docs/design.md#centered-tab-search-r11).
+The design notes explain [each permission](docs/design.md#permissions) and [how Search is isolated from web pages](docs/design.md#centered-tab-search-r11).
 
 ## Credits
 

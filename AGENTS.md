@@ -1,50 +1,44 @@
 # TabVacuum - Agent Instructions
 
-## Project Summary
+Aaron's Tab Vacuum is a Manifest V3 extension for Firefox and Chrome, written in vanilla
+JavaScript with no UI framework and no bundler. `scripts/build.js` copies `src/` into
+`dist/firefox/` and `dist/chrome/`, adding each browser's manifest.
 
-TabVacuum is a cross-browser WebExtension (Manifest V3) for power-user tab management.
-Targets Firefox and Chrome. Minimal build step. No UI frameworks. Vitest for unit tests.
+## Where things are
 
-## Key Files
+- `docs/prd.md`: numbered requirements (R1-R15).
+- `docs/design.md`: architecture, permissions, and the reasons behind non-obvious behavior.
+- `CONTRIBUTING.md`: setup, commands and the real-browser test suites.
 
-| File | Purpose |
-|---|---|
-| `docs/prd.md` | Numbered requirements (R1-R10). All work traces to a requirement. |
-| `docs/design.md` | Architecture, module design, cross-browser strategy, testing, CI/CD. |
-| `docs/tasks.md` | Task list with status tracking. Update status when starting/finishing work. |
-| `src/manifest.firefox.json` | Firefox MV3 manifest (background scripts). |
-| `src/manifest.chrome.json` | Chrome MV3 manifest (service worker). |
-| `src/core.js` | Pure functions: bulk tab operation logic (re-exports `duplicate-core.js`). No browser API calls. |
-| `src/duplicate-core.js` | Pure functions: duplicate-tab prevention & Ask first rules (R14). |
-| `src/utils.js` | Shared browser-independent helpers and constants (`serial`, `errorText`, `isWebUrl`, `mapLimit`, `withTimeout`). |
-| `src/background.js` | Wiring: calls browser APIs, delegates to core/service modules, handles messages/menus/commands. |
-| `src/popup.html/js/css` | Toolbar popup UI. Sends messages to background.js. |
-| `src/options.html/js/css` | Settings page. Sends messages to background.js. |
-| `test/core.test.js` | Vitest unit tests for core.js. |
-| `test/mocks/dom.js` | Shared lightweight HTML/DOM test fixture (forbids `innerHTML`). |
-| `scripts/build.js` | Assembles `dist/firefox/` and `dist/chrome/` from `src/`. |
+| Area | Rules (pure, no browser API) | Browser wiring | UI |
+|---|---|---|---|
+| Entry points, settings, merge, sort, blank and duplicate closing | `core.js` | `background.js` | `popup.*`, `options.*` |
+| Search | `search-core.js` (ranking), `search-sources-core.js` (bookmarks, history, contents) | `search-service.js` (data), `search-launcher.js` (opening, authorization) | `search.*`, `search-rows.js`, `search-ui-format.js` |
+| Stale tabs | `stale-core.js`, `stale-age.js` | `stale-service.js` | `stale-ui.js`, shared by the popup and Settings |
+| Duplicate prevention | `duplicate-core.js` | `duplicate-service.js` | `ask.*` |
+| Shortcuts and permissions | `shortcuts.js` | | `options-shortcuts.js`, `content-permissions.js` |
 
-## Working Conventions
+`utils.js` holds shared helpers. `search-overlay.js` and `search-content.js` are injected
+into web pages, so each exported function must be self-contained.
 
-1. **Before starting a task**: mark it `[~]` in `docs/tasks.md` with your agent ID.
-2. **After completing a task**: mark it `[x]` in `docs/tasks.md`.
-3. **Reference requirements**: use R-numbers (e.g., R1.3) in code comments only where the logic is non-obvious.
-4. **No UI frameworks**: vanilla JS for all UI code.
-5. **Browser API namespace**: always use `browser.*`. The `webextension-polyfill` handles Chrome compatibility.
-6. **Async pattern**: all browser API calls use `async/await`.
-7. **Message protocol**: popup/options communicate with background via `browser.runtime.sendMessage({ command, ...params })`. Background returns `{ message: string }`.
-8. **Core vs wiring**: business logic goes in `core.js` as pure functions. Browser API calls go in `background.js`. This separation exists for testability.
-9. **Testing**: run `npm test`. Load extensions manually via `about:debugging` (Firefox) or `chrome://extensions` (Chrome) for integration testing.
-10. **Building**: run `npm run build`. Output goes to `dist/firefox/` and `dist/chrome/`.
+## Conventions
 
-## Common Pitfalls
+1. Put decisions in a pure module and browser calls in a service or `background.js`, so the rules can be tested without a browser.
+2. Use `browser.*` with `async`/`await`, never `chrome.*`.
+3. The popup and Settings send `{ command, ...params }` to `background.js`, which accepts commands only from those two pages. Search and the Ask first prompt authorize their own messages. Keep new commands behind one of these checks.
+4. Treat tab titles, URLs and page text as untrusted: use `textContent`, never `innerHTML`.
+5. Cite an R-number in a comment only where the logic is non-obvious. When behavior changes, update the requirement, the README if users will notice, and `CHANGELOG.md` under Unreleased.
+6. Before opening a PR, run `npm run build`, `npm test` and `npm run lint`. For browser-facing changes, also run the matching real-browser suite; mocks can't catch a missing permission.
+7. Avoid new permissions. A new one can disable the extension for existing Chrome users until they accept it, and it needs a justification in the Chrome Web Store dashboard before a release can publish.
 
-- `tabs.query({})` returns tabs from all windows. Filter by `currentWindow: true` when appropriate.
-- `tabs.move()` with a `windowId` different from the tab's current window moves it across windows.
-- Pinned tabs cannot be moved to a position after unpinned tabs. Always filter them out of sort/move operations.
+## Common pitfalls
+
+- `tabs.query({})` returns tabs from every window, private ones included. Filter by window and privacy mode.
+- Pinned tabs can't be moved after unpinned tabs. Leave them out of sorts and moves.
+- Never close the last tab in a window.
 - `history.search({ text: url })` matches text, newest first, and can omit the page itself. Use `history.getVisits({ url })` for one URL's visits.
 - `browser.tabGroups` is absent without the `tabGroups` permission (required in Firefox, optional in Chrome).
-- The last tab in a window cannot be closed (browser will error). Always check before removing.
-- Firefox uses `browser.menus`; Chrome uses `browser.contextMenus`. With the polyfill, use `browser.contextMenus` for cross-browser compatibility.
-- Chrome MV3 service workers can be terminated by the browser. Do not store state in global variables in `background.js`; use `browser.storage.local`.
-- The `"contextMenus"` permission string is required in the manifest (not `"menus"`).
+- Chrome can stop the service worker at any time. Register listeners synchronously at top level, and keep state that must survive in `storage.session` or `storage.local`.
+- Chrome runs a separate worker for private windows, but both share `storage.session`. Use a separate key for each.
+- Use `browser.contextMenus` and the `contextMenus` permission in both browsers, not Firefox's `menus`.
+- `permissions.request()` and `action.openPopup()` must run inside the user's click or key press, before any `await`.
