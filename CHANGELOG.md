@@ -14,6 +14,10 @@ and the auto-generated GitHub release notes for each tag.
 - The extension no longer bundles the `webextension-polyfill` library. Every
   supported browser already provides what it was used for.
 
+### Fixed
+- **Search** keeps its keyboard hints on screen in very small windows, where the
+  source buttons used to push them off the bottom.
+
 ## [0.11.2] - 2026-12-23
 
 ### Fixed

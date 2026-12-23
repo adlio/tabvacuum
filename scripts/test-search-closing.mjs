@@ -26,7 +26,7 @@
 // test profile through the browser's own privileged APIs, and are removed
 // afterwards. The original fixture tabs stay available for the other checks.
 import { randomBytes } from 'node:crypto';
-import { sleep, until, paletteContrast, disposableTitle } from './test-browser-fixtures.mjs';
+import { BACKGROUND, sleep, until, paletteContrast, disposableTitle } from './test-browser-fixtures.mjs';
 
 export const UI_STATE = `
   const $ = id => document.getElementById(id);
@@ -183,7 +183,7 @@ function tools(a) {
 
 /**
  * Native focus order with results: query -> results (tab menu) -> highlighted row's X ->
- * Select multiple -> (Close, select mode only) -> source toolbar -> query, and the reverse with Shift+Tab.
+ * Select multiple -> (Close, select mode only) -> Pin filter -> source toolbar -> query, and the reverse with Shift+Tab.
  * Starts and ends with the query focused, search open.
  */
 export async function runTabCycle(a, label) {
@@ -200,10 +200,12 @@ export async function runTabCycle(a, label) {
     [['Tab'], 'results', 'tabs', 'Tab: query -> results again'],
     [['Tab'], x, 'tabs', 'Tab: results -> highlighted row X'],
     [['Tab'], 'select-toggle', 'tabs', 'Tab: row X -> Select multiple; Close is hidden'],
-    [['Tab'], 'source-tabs', 'tabs', 'Tab: Select multiple -> the source toolbar (Close skipped outside select)'],
+    [['Tab'], 'pin-filter', 'tabs', 'Tab: Select multiple -> Pin filter (Close skipped outside select)'],
+    [['Tab'], 'source-tabs', 'tabs', 'Tab: Pin filter -> the source toolbar'],
     [['Tab'], 'query', 'search', 'Tab: the source toolbar -> query wraps'],
     [['Shift_L', 'Tab'], 'source-tabs', 'search', 'Shift+Tab: query -> the source toolbar'],
-    [['Shift_L', 'Tab'], 'select-toggle', 'search', 'Shift+Tab: the source toolbar -> Select multiple'],
+    [['Shift_L', 'Tab'], 'pin-filter', 'search', 'Shift+Tab: the source toolbar -> Pin filter'],
+    [['Shift_L', 'Tab'], 'select-toggle', 'search', 'Shift+Tab: Pin filter -> Select multiple'],
     [['Shift_L', 'Tab'], x, 'search', 'Shift+Tab: Select multiple -> row X'],
     [['Shift_L', 'Tab'], 'results', 'tabs', 'Shift+Tab: row X -> results opens the tab menu'],
     [['m'], 'results', 'select', 'M: tab menu -> select mode with checkboxes, none checked', s => s.checked === 0],
@@ -220,7 +222,8 @@ export async function runTabCycle(a, label) {
     [['Tab'], x, 'select', 'Tab: to row X'],
     [['Tab'], 'select-toggle', 'select', 'Tab: to Done'],
     [['Tab'], 'close-tabs', 'select', 'Tab: to Close'],
-    [['Tab'], 'source-tabs', 'select', 'Tab: Close -> the source toolbar keeps select mode and checks', s => s.checked === 1],
+    [['Tab'], 'pin-filter', 'select', 'Tab: Close -> Pin filter'],
+    [['Tab'], 'source-tabs', 'select', 'Tab: Pin filter -> the source toolbar keeps select mode and checks', s => s.checked === 1],
     [['Tab'], 'query', 'search', 'Tab: the source toolbar -> query wraps, leaves select mode and clears checks'],
     [['Tab'], 'results', 'tabs', 'Tab: query -> tab menu, checks still cleared'],
     [['Escape'], 'query', 'search', 'Escape: tab menu -> query, search stays open'],
@@ -379,7 +382,7 @@ async function mainFlow({ a, t, f, state, press, settle, moveTo, toResults, dism
   check(sameSet(checkedNow, ['alpha', 'bravo', 'charlie', 'pinned'].map(w => main[w])) && s.close === 'Close 4 tabs', 'closing: checked set before closing', checkedNow.map(name));
 
   // ---- Real wide selection screenshots in both themes, with text contrast.
-  for (const [scheme, background] of [['light', 'rgb(255, 255, 255)'], ['dark', 'rgb(28, 28, 31)']]) {
+  for (const [scheme, background] of Object.entries(BACKGROUND)) {
     await a.scheme(scheme);
     // Buttons transition their background (0.15 s); measure only once it has settled.
     const themed = await settle(s => s.background === background && s.actionBackgrounds.every(c => c === background), 3000);

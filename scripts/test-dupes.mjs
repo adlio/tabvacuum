@@ -893,11 +893,16 @@ scenario('P6a', 'Doc is the rightmost tab; Ctrl+T and type its URL', 'Switch', a
   const s = await observe(x => switched(x, doc, ids[1]) && !x.tabs.some(t => /newtab/.test(t.url)), 8000);
   return verdict(switched(s, doc, ids[1]), switchObs(s, doc, ids[1]), s, { via: 'native' });
 });
-scenario('P6b', 'Doc is the rightmost and active tab; an external link to it', 'Switch', async ({ id }) => {
+// Newer Chromium (seen in 159, not 145) names the active tab as the opener of an external
+// link. That looks exactly like a link on the page to itself, so R14.5 keeps the tab.
+scenario('P6b', 'Doc is the rightmost and active tab; an external link to it', 'Switch; kept when the browser names the doc as opener', async ({ id }) => {
   const { doc, other } = slugs(id);
   const { ids } = await setup([other, doc], {}, { activeIndex: 1 });
   await b.external(abs(doc));
   const s = await observe(x => switched(x, doc, ids[1]), 6000);
+  if (s.log.find(e => e.type === 'created')?.opener === ids[1]) {
+    return verdict(count(s, doc) === 2, `${count(s, doc)} doc copies; the browser named the doc as opener`, s, { via: 'external' });
+  }
   return verdict(switched(s, doc, ids[1]), switchObs(s, doc, ids[1]), s, { via: 'external' });
 });
 scenario('P7', 'Foreground link next to a stale-tracked neighbor', 'Switch with no activation of a neighbor', async ({ id }) => {

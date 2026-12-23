@@ -44,6 +44,6 @@ The duplicate-tab-prevention probe behind the design doc (`scripts/probe-duplica
 
 ## Continuous integration
 
-CI (`.github/workflows/ci.yml`) runs ESLint, the unit tests with coverage limits, the build, and the Firefox `web-ext lint` on every PR against `main`. The browser gate above runs locally and is not part of CI.
+CI (`.github/workflows/ci.yml`) runs ESLint, the unit tests with coverage limits, the build, and the Firefox `web-ext lint` on every PR against `main` and every push to it. It also runs each browser suite above as its own job, on the runner's Firefox and Playwright's pinned Chromium; a failed job keeps its screenshots and results as an artifact. The `CI passed` check succeeds only when all of them do.
 
 `.github/workflows/release.yml` runs on `v*` tags: it re-runs CI, builds, zips `dist/firefox/` and `dist/chrome/`, creates a GitHub Release with both zips attached, and publishes to the Firefox Add-ons and Chrome Web Store listings.

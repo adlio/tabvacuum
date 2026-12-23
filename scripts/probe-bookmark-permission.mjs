@@ -133,7 +133,7 @@ async function probeChromium() {
     console.log('chromium', context.browser()?.version());
     const page = context.pages()[0];
     await page.goto(`${site.base}/current`);
-    const windowTitle = async p => `${(await p.title()) || p.url()} - Chromium`;
+    const windowTitle = async p => `${(await p.title()) || p.url()} - `;
     async function shortcut(p) { await p.bringToFront(); for (let i = 0; ; i++) { try { return nativeKeys(env, SEARCH_KEYS, await windowTitle(p)); } catch (e) { if (i > 10) throw e; await sleep(200); } } }
     async function probe(name, p, find, answer) {
       await shortcut(p);
@@ -173,7 +173,7 @@ async function probeChromium() {
     const cdp = await context.browser().newBrowserCDPSession();
     const targets = async () => (await cdp.send('Target.getTargets')).targetInfos;
     const tabTitle = (await targets()).find(t => t.type === 'page' && t.url === `${site.base}/current` && t.browserContextId !== undefined && t.attached === false)?.title;
-    nativeKeys(env, SEARCH_KEYS, `${tabTitle || 'Current'} - Chromium`);
+    nativeKeys(env, SEARCH_KEYS, `${tabTitle || 'Current'} - `);
     await sleep(2500);
     const frameTarget = (await targets()).find(t => t.url === searchUrl || t.url.startsWith(`${searchUrl}?`));
     if (!frameTarget) { record('chromium-incognito-overlay', { result: 'search UI not found over CDP', targets: (await targets()).map(t => `${t.type} ${t.url.slice(0, 60)}`) }); return; }

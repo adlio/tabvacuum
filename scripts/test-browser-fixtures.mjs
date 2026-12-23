@@ -2,9 +2,17 @@
 // search from, native X key input, full-display captures, and check helpers.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
+
+// The page background each theme should render, read from the product's own
+// `--background` tokens so a palette change cannot leave the suites behind.
+const [LIGHT, DARK] = [...readFileSync(new URL('../src/ui-theme.css', import.meta.url), 'utf8')
+  .matchAll(/--background:\s*#([0-9a-f]{6});/g)].map(([, hex]) => `rgb(${hex.match(/../g).map(c => parseInt(c, 16)).join(', ')})`);
+assert(LIGHT && DARK && LIGHT !== DARK, 'ui-theme.css defines a light and a dark --background');
+export const BACKGROUND = { light: LIGHT, dark: DARK };
 
 export const TITLES = {
   '/current': 'Project roadmap',
