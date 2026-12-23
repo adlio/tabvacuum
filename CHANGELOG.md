@@ -10,6 +10,10 @@ and the auto-generated GitHub release notes for each tag.
 
 ## [Unreleased]
 
+### Changed
+- The extension no longer bundles the `webextension-polyfill` library. Every
+  supported browser already provides what it was used for.
+
 ## [0.11.2] - 2026-12-23
 
 ### Fixed

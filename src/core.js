@@ -1,9 +1,6 @@
 // core.js — Pure functions for TabVacuum bulk actions (R1-R3, R5, R7).
-// Duplicate-tab prevention (R14) lives in duplicate-core.js and is re-exported
-// here for compatibility.
+// Duplicate-tab prevention (R14) lives in duplicate-core.js.
 import { dupeContextKey, normalizeUrl, parseCustomMatchers, validateDuplicateSettings } from './duplicate-core.js';
-
-export * from './duplicate-core.js';
 
 export const BLANK_NEW_TAB_URLS = [
   'about:blank',

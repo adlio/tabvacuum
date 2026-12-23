@@ -2,7 +2,7 @@
 // and window events in the order the real browsers did (docs/design.md probe).
 import { describe, it, expect, vi } from 'vitest';
 import { createDuplicateService, DUPE_NOTICE_KEY, FIRST_SWITCH_MESSAGE } from '../src/duplicate-service.js';
-import { DUPE_BURST_MS, DUPE_SETTLE_MS } from '../src/core.js';
+import { DUPE_BURST_MS, DUPE_SETTLE_MS } from '../src/duplicate-core.js';
 
 const DOC = 'https://docs.example.com/d/1';
 const settle = () => new Promise(resolve => setImmediate(resolve));

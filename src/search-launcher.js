@@ -700,7 +700,7 @@ export function createSearchLauncher(api, search, {
     return search.noteHints({ tip: typeof hints.tip === 'string' ? hints.tip : undefined });
   }
 
-  // Session-only persistent Search filter (T58).
+  // Session-only persistent Search filter.
   async function setSearchFilter(message, sender) {
     const { session } = await authorize(message, sender);
     return { ok: true, pinnedFilter: await search.setPinnedFilter(message.filter ?? null, session.incognito) };

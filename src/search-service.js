@@ -8,7 +8,6 @@ import {
 } from './search-sources-core.js';
 import { BOOKMARK_PERMISSION, CONTENT_ORIGINS, isExtensionPageUrl, mapLimit, withTimeout } from './utils.js';
 
-export { BOOKMARK_PERMISSION, CONTENT_ORIGINS };
 const HINT_TIPS = new Set(['tabs', 'bookmarks', 'history', 'content']);
 const HISTORY_RECHECK_LIMIT = 1000;
 const BOOKMARK_EVENTS = ['onCreated', 'onRemoved', 'onChanged', 'onMoved', 'onChildrenReordered', 'onImportEnded'];
@@ -190,7 +189,7 @@ export function createSearchService(api, { contentTimeoutMs = CONTENT_TIMEOUT_MS
     return { query, sources: normalizeSources(raw.sources) };
   }
 
-  /** Session-only pinned Search filter (T58), isolated per privacy mode. */
+  /** Session-only pinned Search filter, isolated per privacy mode. */
   async function getPinnedFilter(incognito = false) {
     const key = filterKey(Boolean(incognito));
     try {

@@ -1,4 +1,4 @@
-// Duplicate-tab prevention rules (R14): judgeNewTab and its helpers in core.js.
+// Duplicate-tab prevention rules (R14): judgeNewTab and its helpers in duplicate-core.js.
 // Tab shapes follow what the real browsers reported (docs/design.md probe table):
 // Chromium gives pendingUrl at creation and url at commit; Firefox gives
 // about:blank at creation and the page URL at commit.
@@ -7,7 +7,7 @@ import {
   DUPE_ALLOW_MS, DUPE_COMPLETE_GRACE_MS, DUPE_SETTLE_MS, DUPE_KEEP_MS, DUPE_NEW_TAB_CAP_MS, DUPE_STARTUP_QUIET_MS,
   addAskEntry, askOutcome, authorizeAskMessage, dupeAction, isAskPageUrl, DUPE_ASK_MAX,
   dupeKey, isNeverUrl, isStillNew, judgeNewTab, newTabRecord, noteTabUrl, settleDeadline, validateDuplicateSettings,
-} from '../src/core.js';
+} from '../src/duplicate-core.js';
 
 const NOW = 1_800_000_000_000;
 const DOC = 'https://docs.example.com/d/123/edit';
