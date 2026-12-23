@@ -863,6 +863,7 @@ try {
       const r = b.getBoundingClientRect();
       return { x: w.mozInnerScreenX + r.left + r.width / 2, y: w.mozInnerScreenY + r.top + r.height / 2, label: b.label };`, decision);
     let optionsBaseline = [];
+    // Pages "Enable in Settings" can open: Settings itself (not the test's own ?tv= tab) or the add-ons manager.
     const optionTabs = () => chrome(`const out = []; for (const w of Services.wm.getEnumerator('navigator:browser')) for (const t of w.gBrowser.tabs) {
       const u = t.linkedBrowser.currentURI.spec; if (u.startsWith('about:addons') || (u.startsWith(arguments[0]) && !u.includes('?tv='))) out.push(u); } return out;`, `${EXT}/options.html`);
     closing.expanded = {
@@ -871,7 +872,7 @@ try {
       markOptions: async () => { optionsBaseline = await optionTabs(); },
       optionsOpened: async () => (await optionTabs()).length > optionsBaseline.length,
       closeOptions: () => chrome(`for (const w of Services.wm.getEnumerator('navigator:browser')) for (const t of [...w.gBrowser.tabs]) {
-        const u = t.linkedBrowser.currentURI.spec; if (u.startsWith('about:addons')) w.gBrowser.removeTab(t); }`),
+        const u = t.linkedBrowser.currentURI.spec; if (u.startsWith('about:addons') || (u.startsWith(arguments[0]) && !u.includes('?tv='))) w.gBrowser.removeTab(t); }`, `${EXT}/options.html`),
       async settingsOpen() {
         await closing.addTab('origin', OPT);
         await closing.focus(OPT);

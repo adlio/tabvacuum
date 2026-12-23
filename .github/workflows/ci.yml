@@ -23,7 +23,8 @@ jobs:
 
   browsers:
     name: ${{ matrix.suite }} (${{ matrix.browser }})
-    runs-on: ubuntu-latest
+    # Playwright's pinned release supports named Ubuntu versions, not whatever is latest.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -38,6 +39,8 @@ jobs:
       XVFB_BINARY: /usr/bin/Xvfb
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # dupes tests an upgrade from the build on main
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
