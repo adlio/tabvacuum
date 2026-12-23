@@ -1,8 +1,8 @@
-// Settings controls for the optional permissions Search uses: website access
-// for page-content search, and bookmark access (R15). Each asks for access only
+// Settings controls for optional permissions: website access for page-content
+// search, bookmark access (R15), and tab group access in Chrome. Each asks for access only
 // when the user clicks its Allow button, and never reads pages or bookmarks itself.
 
-import { BOOKMARK_PERMISSION, CONTENT_ORIGINS } from './utils.js';
+import { BOOKMARK_PERMISSION, CONTENT_ORIGINS, TAB_GROUP_PERMISSION } from './utils.js';
 
 export { CONTENT_ORIGINS };
 
@@ -44,6 +44,26 @@ const BOOKMARKS = {
     removed: 'Bookmark access removed.',
     notRemoved: 'Bookmark access was not removed.',
     removeFailed: 'Could not remove bookmark access.',
+  },
+};
+
+const TAB_GROUPS = {
+  ids: {
+    root: 'group-permissions',
+    state: 'group-access-state',
+    allow: 'group-access-allow',
+    revoke: 'group-access-revoke',
+    message: 'group-access-message',
+  },
+  request: () => ({ permissions: [...TAB_GROUP_PERMISSION.permissions] }),
+  text: {
+    allowed: 'Tab group access allowed.',
+    denied: 'Tab group access was not allowed.',
+    failed: 'Could not request tab group access.',
+    confirm: 'Remove tab group access? Merge windows will stop keeping group names and colors, and Search will stop matching group names.',
+    removed: 'Tab group access removed.',
+    notRemoved: 'Tab group access was not removed.',
+    removeFailed: 'Could not remove tab group access.',
   },
 };
 
@@ -130,7 +150,16 @@ export function startBookmarkPermissions(env) {
   return startPermissionControl(env, BOOKMARKS);
 }
 
+/** Shown only where tab group access is optional (Chrome); Firefox includes it. */
+export function startTabGroupPermissions(env) {
+  const root = env.document.getElementById(TAB_GROUPS.ids.root);
+  if (!root || !env.browser?.runtime?.getManifest?.()?.optional_permissions?.includes('tabGroups')) return null;
+  root.hidden = false;
+  return startPermissionControl(env, TAB_GROUPS);
+}
+
 if (typeof document !== 'undefined' && typeof globalThis.browser !== 'undefined') {
   if (document.getElementById(CONTENT.ids.root)) startContentPermissions({ document, browser: globalThis.browser });
   if (document.getElementById(BOOKMARKS.ids.root)) startBookmarkPermissions({ document, browser: globalThis.browser });
+  startTabGroupPermissions({ document, browser: globalThis.browser });
 }

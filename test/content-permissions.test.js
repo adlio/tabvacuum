@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { startContentPermissions, startBookmarkPermissions, CONTENT_ORIGINS } from '../src/content-permissions.js';
+import { startContentPermissions, startBookmarkPermissions, startTabGroupPermissions, CONTENT_ORIGINS } from '../src/content-permissions.js';
 
 const ORIGINS = { origins: ['http://*/*', 'https://*/*'] };
 const IDS = ['content-permissions', 'content-access-state', 'content-access-allow',
@@ -175,5 +175,44 @@ describe('bookmark permission settings (R15)', () => {
     await els['bookmark-access-revoke'].handlers.click[0]();
     expect(browser.permissions.remove).toHaveBeenCalledWith({ permissions: ['bookmarks'] });
     expect(els['bookmark-access-message'].textContent).toBe('Bookmark access removed.');
+  });
+});
+
+describe('tab group permission settings', () => {
+  const IDS = ['group-permissions', 'group-access-state', 'group-access-allow', 'group-access-revoke', 'group-access-message'];
+  function start(optional) {
+    const els = Object.fromEntries(IDS.map(id => [id, element()]));
+    els['group-permissions'].hidden = true;
+    let granted = false;
+    const browser = {
+      runtime: { getManifest: () => ({ optional_permissions: optional }) },
+      permissions: {
+        contains: vi.fn(async () => granted), request: vi.fn(async () => { granted = true; return true; }),
+        remove: vi.fn(async () => { granted = false; return true; }),
+      },
+    };
+    const document = { getElementById: id => els[id] ?? null, defaultView: { confirm: () => true } };
+    return { els, browser, controller: startTabGroupPermissions({ document, browser }) };
+  }
+
+  it('shows the control and requests only tabGroups where access is optional', async () => {
+    const { els, browser, controller } = start(['bookmarks', 'tabGroups']);
+    await controller.ready;
+    expect(els['group-permissions'].hidden).toBe(false);
+    expect(els['group-access-state'].textContent).toBe('Not allowed');
+    const pending = els['group-access-allow'].handlers.click[0]();
+    expect(browser.permissions.request).toHaveBeenCalledWith({ permissions: ['tabGroups'] }); // Before any await.
+    await pending;
+    expect(els['group-access-state'].textContent).toBe('Allowed');
+    await els['group-access-revoke'].handlers.click[0]();
+    expect(browser.permissions.remove).toHaveBeenCalledWith({ permissions: ['tabGroups'] });
+    expect(els['group-access-message'].textContent).toBe('Tab group access removed.');
+  });
+
+  it('stays hidden where the browser already includes access', () => {
+    const { els, browser, controller } = start(['bookmarks']);
+    expect(controller).toBeNull();
+    expect(els['group-permissions'].hidden).toBe(true);
+    expect(browser.permissions.contains).not.toHaveBeenCalled();
   });
 });

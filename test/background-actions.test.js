@@ -92,7 +92,7 @@ function fakeBrowser() {
       getLastFocused: vi.fn(async () => ({ id: 1, incognito: false })),
       remove: vi.fn(async () => {}),
     },
-    history: { search: vi.fn(async () => []) },
+    history: { search: vi.fn(async () => []), getVisits: vi.fn(async () => []) },
     storage: {
       local: {
         get: vi.fn(async keys => read(local, keys)),
@@ -542,7 +542,7 @@ describe('stale tabs', () => {
 });
 
 describe('bounded history sorting, context isolation, menus, and safe replies', () => {
-  it('history-based sort uses a 365-day lookback, exact URL match, deduplication, and skips pinned/non-web tabs', async () => {
+  it('history-based sort counts visits to the exact URL once per URL, and skips pinned/non-web tabs', async () => {
     const now = Date.now();
     api.tabs.query.mockResolvedValue([
       { id: 1, windowId: 1, url: 'https://pinned.example/', pinned: true },
@@ -551,26 +551,17 @@ describe('bounded history sorting, context isolation, menus, and safe replies', 
       { id: 4, windowId: 1, url: 'https://old-popular.example/', pinned: false },
       { id: 5, windowId: 1, url: 'https://recent.example/', pinned: false },
     ]);
-    api.history.search.mockImplementation(async ({ text, startTime, maxResults }) => {
-      expect(maxResults).toBe(10);
-      expect(now - startTime).toBeGreaterThanOrEqual(364 * DAY);
-      expect(now - startTime).toBeLessThanOrEqual(366 * DAY);
-      if (text === 'https://old-popular.example/') {
-        return [
-          { url: 'https://old-popular.example/subpage', visitCount: 999, lastVisitTime: now },
-          { url: 'https://old-popular.example/', visitCount: 40, lastVisitTime: now - 10 * DAY },
-        ];
-      }
-      if (text === 'https://recent.example/') {
-        return [{ url: 'https://recent.example/', visitCount: 5, lastVisitTime: now - 1000 }];
-      }
+    const visits = (count, last) => Array.from({ length: count }, (_, i) => ({ visitTime: last - i }));
+    api.history.getVisits.mockImplementation(async ({ url }) => {
+      if (url === 'https://old-popular.example/') return visits(40, now - 10 * DAY).reverse();
+      if (url === 'https://recent.example/') return visits(5, now - 1000);
       return [];
     });
 
     const result = await send({ command: 'sortTabs', criteria: 'frecency', direction: 'desc' }).replied;
     expect(result.error).toBeUndefined();
     // Only the 2 unique unpinned web URLs were queried (not pinned or about:blank).
-    expect(api.history.search).toHaveBeenCalledTimes(2);
+    expect(api.history.getVisits.mock.calls.map(([{ url }]) => url)).toEqual(['https://old-popular.example/', 'https://recent.example/']);
     // old-popular frecency: 40 * 0.4 = 16; recent frecency: 5 * 1.0 = 5; about:blank: 0.
     expect(api.tabs.move.mock.calls.map(([id]) => id)).toEqual([3, 4, 5, 2]);
   });
@@ -664,6 +655,23 @@ describe('bounded history sorting, context isolation, menus, and safe replies', 
     expect(api.tabGroups.update).toHaveBeenCalledWith(99, { title: 'Project', color: 'green', collapsed: false });
   });
 
+  it('mergeWindows says how to keep group names only when access is optional and missing', async () => {
+    api.tabs.group = vi.fn(async () => 99);
+    const merge = async groupId => {
+      api.windows.getAll.mockResolvedValue([
+        { id: 1, type: 'normal', incognito: false, tabs: [{ id: 10, pinned: false, groupId: -1 }] },
+        { id: 2, type: 'normal', incognito: false, tabs: [{ id: 20, pinned: false, groupId }] },
+      ]);
+      return (await send({ command: 'mergeWindows' }).replied).message;
+    };
+    expect(await merge(7)).toBe('Merged 2 windows (2 tabs)'); // A browser without the API or the permission.
+    api.runtime.getManifest = () => ({ optional_permissions: ['bookmarks', 'tabGroups'] });
+    expect(await merge(7)).toMatch(/^Merged 2 windows \(2 tabs\)\. .*allow tab group access in Settings/);
+    expect(await merge(-1)).toBe('Merged 2 windows (2 tabs)');
+    api.tabGroups = { get: vi.fn(async () => ({ title: 'Project', color: 'green' })), update: vi.fn(async () => {}) };
+    expect(await merge(7)).toBe('Merged 2 windows (2 tabs)');
+  });
+
   it('getCleanupCounts returns duplicate and blank tab counts scoped to the window privacy context', async () => {
     api.tabs.query.mockResolvedValue([
       { id: 1, windowId: 1, url: 'https://a.example/', active: true, pinned: false, audible: false, incognito: false },
@@ -675,8 +683,8 @@ describe('bounded history sorting, context isolation, menus, and safe replies', 
     expect(counts).toEqual({ duplicates: 1, blanks: 1 });
   });
 
-  it('degrades gracefully when history.search rejects during visitCount sort', async () => {
-    api.history.search.mockRejectedValue(new Error('history db locked'));
+  it('degrades gracefully when history lookups reject during visitCount sort', async () => {
+    api.history.getVisits.mockRejectedValue(new Error('history db locked'));
     const result = await send({ command: 'sortTabs', criteria: 'visitCount', direction: 'desc' }).replied;
     expect(result.error).toBeUndefined();
     expect(result.message).toMatch(/Sorted \d+ tabs by visit count/);

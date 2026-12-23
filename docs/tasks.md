@@ -158,3 +158,7 @@
 ## Search keyboard focus (R11, issue #27)
 
 - [x] **T82 (kirocrew-worker)** — Search opens with real keyboard focus in its query: the shortcut opens the Search window when the address bar or find bar has focus (no overlay flash), the overlay is injected immediately so it opens over a loading page, and an open overlay keeps or retakes focus from a page that calls `window.focus()`, with a bounded retake. Unit tests and `scripts/test-search-focus.mjs` for both browsers. Known Chromium limit: a page that calls `window.focus()` after every blur keeps focus.
+
+## Tab group names and visit counts (R2, R3.1d)
+
+- [x] **T83 (Claude)** — Requested the `tabGroups` permission (required in Firefox, optional in Chrome with a Settings control) so Merge windows keeps group names and colors and Search matches group names; history sorts now count visits with `history.getVisits`. Both bugs were reproduced in real Firefox and Chromium first. Unit tests and `scripts/test-organize.mjs` for both browsers.

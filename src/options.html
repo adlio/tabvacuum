@@ -336,6 +336,27 @@
                   </div>
                 </div>
               </div>
+
+              <!-- Tab group access: shown only where it is optional (Chrome) -->
+              <div id="group-permissions" class="sublist perm-row" hidden>
+                <div class="subrow">
+                  <div class="subrow-leading">
+                    <svg class="row-icon" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="7" x="3" y="3" rx="2"/><rect width="18" height="7" x="3" y="14" rx="2"/></svg>
+                    <div class="subrow-copy">
+                      <div class="subrow-title-line">
+                        <span class="subrow-title">Tab groups</span>
+                        <span class="perm-pill"><span class="perm-dot" aria-hidden="true"></span><strong id="group-access-state">Checking…</strong></span>
+                      </div>
+                      <div class="subrow-desc">Search by group name, and keep group names and colors when merging windows</div>
+                      <p id="group-access-message" class="perm-message" role="status" aria-live="polite"></p>
+                    </div>
+                  </div>
+                  <div class="perm-actions">
+                    <button type="button" id="group-access-allow" class="btn-primary" aria-label="Allow tab group access">Allow access</button>
+                    <button type="button" id="group-access-revoke" class="btn-danger-ghost" aria-label="Remove tab group access">Remove</button>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div data-sc-inline="search-tabs" data-sc-desc="Open Tab Search from any page" class="sc-inline-row"></div>
