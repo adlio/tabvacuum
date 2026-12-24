@@ -20,3 +20,69 @@ jobs:
       - run: npx vitest run --coverage
       - run: node scripts/build.js
       - run: npx web-ext lint --source-dir dist/firefox/
+
+  browsers:
+    name: ${{ matrix.suite }} (${{ matrix.browser }})
+    # Playwright's pinned release supports named Ubuntu versions, not whatever is latest.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, chromium]
+        suite: [search, focus, stale, feedback, organize, dupes]
+        include:
+          - browser: chromium
+            suite: age
+    env:
+      KIROCREW_SCRATCH: ${{ github.workspace }}/.browser-tests
+      XVFB_BINARY: /usr/bin/Xvfb
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # dupes tests an upgrade from the build on main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - name: Install display tools
+        run: |
+          echo 'Acquire::Retries "3"; Acquire::http::Timeout "20"; Acquire::https::Timeout "20";' | sudo tee /etc/apt/apt.conf.d/80-retries
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb ffmpeg libxtst6 dbus-daemon dbus-x11 python3-pil
+      - name: Install the Chromium that Playwright pins
+        if: matrix.browser == 'chromium'
+        run: npx playwright install --with-deps chromium
+      - name: Use the runner's Firefox
+        if: matrix.browser == 'firefox'
+        run: |
+          echo "FIREFOX_BINARY=$(readlink -f "$(command -v firefox)")" >> "$GITHUB_ENV"
+          echo "GECKODRIVER=$GECKOWEBDRIVER/geckodriver" >> "$GITHUB_ENV"
+          firefox --version
+          "$GECKOWEBDRIVER/geckodriver" --version
+      - run: node scripts/build.js
+      - name: Run the suite
+        run: |
+          mkdir -p "$KIROCREW_SCRATCH"
+          dbus-run-session -- npm run test:${{ matrix.suite }}:${{ matrix.browser }}
+      - name: Keep screenshots and results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.suite }}-${{ matrix.browser }}
+          include-hidden-files: true
+          path: |
+            .browser-tests/**/*.png
+            .browser-tests/**/result.json
+            .browser-tests/**/summary.md
+            .browser-tests/**/log.txt
+
+  # The one check to require in the repository's branch rules.
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [test, browsers]
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.test.result }}" = success && test "${{ needs.browsers.result }}" = success

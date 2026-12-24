@@ -22,7 +22,7 @@ npm run lint           # ESLint, then build and web-ext lint
 
 `npm run test:browsers` builds `dist/` once, then runs every real-browser suite in order: search and search focus (Firefox and Chromium), stale-tab cleanup (Firefox and Chromium), the Chromium last-activated age journal/restart check, toolbar action feedback (Firefox and Chromium), window merging and history sorting (Firefox and Chromium), and duplicate-tab prevention (Firefox and Chromium). The suites drive the actual built extensions — in-page palettes, protected-page fallback windows, native toolbar menus, and local fixture tabs — in fresh profiles. Success paths use real browser APIs; fault cases and accelerated age fixtures are labelled in the results. Test pages bind only to loopback.
 
-**Prerequisites.** Linux with Python 3, Xvfb, X11/XTest libraries, ffmpeg, Firefox, geckodriver, and Chromium installed. Set `KIROCREW_SCRATCH` (or `TMPDIR`) to a disposable test directory. Optional binary paths are `FIREFOX_BINARY`, `GECKODRIVER`, `CHROMIUM_BINARY`, and `XVFB_BINARY`. Firefox/geckodriver/Xvfb default to the session's `browsers/` install; Chromium defaults to Playwright's browser. On hosts with locally extracted Xvfb libraries, the harness also searches `browsers/usr/lib64` under scratch.
+**Prerequisites.** Linux with Python 3 and Pillow, D-Bus, Xvfb, X11/XTest libraries, ffmpeg, Firefox, geckodriver, and Chromium installed. Set `KIROCREW_SCRATCH` (or `TMPDIR`) to a disposable test directory. Optional binary paths are `FIREFOX_BINARY`, `GECKODRIVER`, `CHROMIUM_BINARY`, and `XVFB_BINARY`. Firefox/geckodriver/Xvfb default to the session's `browsers/` install; Chromium defaults to Playwright's browser. On hosts with locally extracted Xvfb libraries, the harness also searches `browsers/usr/lib64` under scratch.
 
 **Focused reruns.** The gate builds once, and the focused scripts below do not rebuild — run `npm run build` first (or let the gate build), then rerun only what you need:
 
@@ -44,6 +44,6 @@ The duplicate-tab-prevention probe behind the design doc (`scripts/probe-duplica
 
 ## Continuous integration
 
-CI (`.github/workflows/ci.yml`) runs ESLint, the unit tests with coverage limits, the build, and the Firefox `web-ext lint` on every PR against `main`. The browser gate above runs locally and is not part of CI.
+CI (`.github/workflows/ci.yml`) runs ESLint, the unit tests with coverage limits, the build, and the Firefox `web-ext lint` on every PR against `main` and every push to it. It also runs each browser suite above as its own job, on the runner's Firefox and Playwright's pinned Chromium; a failed job keeps its screenshots and results as an artifact. The `CI passed` check succeeds only when all of them do.
 
 `.github/workflows/release.yml` runs on `v*` tags: it re-runs CI, builds, zips `dist/firefox/` and `dist/chrome/`, creates a GitHub Release with both zips attached, and publishes to the Firefox Add-ons and Chrome Web Store listings.

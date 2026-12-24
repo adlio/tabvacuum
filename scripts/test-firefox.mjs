@@ -10,7 +10,7 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { startDisplay } from './test-display.mjs';
 import { inspectPopup, SEARCH_KEYS } from './test-popup-fixture.mjs';
-import { TITLES, startSite, outputDir, checker, until, sleep, nativeKeys as sendKeys, nativeHold, nativeSequence, captureDisplay, recorder, paletteContrast } from './test-browser-fixtures.mjs';
+import { BACKGROUND, TITLES, startSite, outputDir, checker, until, sleep, nativeKeys as sendKeys, nativeHold, nativeSequence, captureDisplay, recorder, paletteContrast } from './test-browser-fixtures.mjs';
 import { runTabCycle, runSearchClosing } from './test-search-closing.mjs';
 
 // X window titles can show a fallback URL, launch token included, when its page
@@ -412,12 +412,12 @@ try {
     await type('overlay', 'project');
     check((await rows()).length === 2, 'two results for screenshot query', await rows());
     await setScheme(1);
-    await until(async () => (await inSearch('overlay', 'return getComputedStyle(document.body).backgroundColor')) === 'rgb(255, 255, 255)', 'light', 3000).catch(() => {});
-    check(await inSearch('overlay', 'return getComputedStyle(document.body).backgroundColor') === 'rgb(255, 255, 255)', 'light theme in frame');
+    await until(async () => (await inSearch('overlay', 'return getComputedStyle(document.body).backgroundColor')) === BACKGROUND.light, 'light', 3000).catch(() => {});
+    check(await inSearch('overlay', 'return getComputedStyle(document.body).backgroundColor') === BACKGROUND.light, 'light theme in frame');
     await shot('light-two-results', `Firefox ${version} full 1280x900 X display: real page + native-shortcut overlay, light, query "project"`);
     await setScheme(0);
-    await until(async () => (await inSearch('overlay', 'return getComputedStyle(document.body).backgroundColor')) === 'rgb(28, 28, 31)', 'dark', 3000).catch(() => {});
-    check(await inSearch('overlay', 'return getComputedStyle(document.body).backgroundColor') === 'rgb(28, 28, 31)', 'dark theme in frame');
+    await until(async () => (await inSearch('overlay', 'return getComputedStyle(document.body).backgroundColor')) === BACKGROUND.dark, 'dark', 3000).catch(() => {});
+    check(await inSearch('overlay', 'return getComputedStyle(document.body).backgroundColor') === BACKGROUND.dark, 'dark theme in frame');
     await shot('dark-two-results', `Firefox ${version} full 1280x900 X display: same overlay, content prefers-color-scheme pref = dark`);
     await setScheme(2);
 
@@ -546,7 +546,7 @@ try {
       await chromeAsync(`const { AddonManager } = ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
         await (await AddonManager.getAddonByID(arguments[0])).enable(); return true;`,
         `firefox-compact-${scheme}@mozilla.org`);
-      const expectedBackground = scheme === 'dark' ? 'rgb(28, 28, 31)' : 'rgb(255, 255, 255)';
+      const expectedBackground = BACKGROUND[scheme];
       await until(async () => await inspectMenu('return getComputedStyle(document.body).backgroundColor') === expectedBackground, 'native menu theme');
       await sleep(200);
       const menu = await inspectMenu(`return (${inspectPopup.toString()})()`);
@@ -573,11 +573,14 @@ try {
     // Settings page only: current-window scope persists across reload.
     await visit(`${EXT}/options.html`);
     await driver.setContext('content');
-    await driver.wait(async () => driver.executeScript('return document.getElementById("search-scope").value === "all"'), 8000);
+    // Settings ignores changes until it has loaded; loading is what checks the default Tabs source.
+    const settingsLoaded = () => driver.wait(async () => driver.executeScript('return document.getElementById("search-default-tabs").checked'), 8000);
+    await settingsLoaded();
+    check(await driver.executeScript('return document.getElementById("search-scope").value') === 'all', 'scope setting starts at all windows');
     await driver.executeScript('const s=document.getElementById("search-scope"); s.value="current"; s.dispatchEvent(new Event("change",{bubbles:true}));');
     await driver.wait(async () => driver.executeAsyncScript('const done=arguments[arguments.length-1]; browser.storage.local.get("searchScope").then(s=>done(s.searchScope==="current"))'), 8000);
     await driver.navigate().refresh();
-    await driver.wait(async () => driver.executeScript('return document.getElementById("search-scope").value === "current"'), 8000).catch(() => {});
+    await settingsLoaded();
     check(await driver.executeScript('return document.getElementById("search-scope").value') === 'current', 'scope setting survives reload');
     await driver.setContext('chrome');
     await visit(`${base}/current`);
@@ -849,7 +852,7 @@ try {
       // Raise the Settings window first: a real pointer click lands on whatever window is on top.
       nativeKeys(env, ['Shift_L'], "Aaron's Tab Vacuum Settings");
       await sleep(300);
-      const p = await inOptions(`const button = document.querySelector(${JSON.stringify(selector)}); button.scrollIntoView({ block: 'center' }); const r = button.getBoundingClientRect();
+      const p = await inOptions(`const button = document.querySelector(${JSON.stringify(selector)}); button.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = button.getBoundingClientRect();
         return { x: mozInnerScreenX + r.left + r.width / 2, y: mozInnerScreenY + r.top + r.height / 2 };`);
       nativeClick(env, p.x, p.y);
     }
@@ -860,6 +863,7 @@ try {
       const r = b.getBoundingClientRect();
       return { x: w.mozInnerScreenX + r.left + r.width / 2, y: w.mozInnerScreenY + r.top + r.height / 2, label: b.label };`, decision);
     let optionsBaseline = [];
+    // Pages "Enable in Settings" can open: Settings itself (not the test's own ?tv= tab) or the add-ons manager.
     const optionTabs = () => chrome(`const out = []; for (const w of Services.wm.getEnumerator('navigator:browser')) for (const t of w.gBrowser.tabs) {
       const u = t.linkedBrowser.currentURI.spec; if (u.startsWith('about:addons') || (u.startsWith(arguments[0]) && !u.includes('?tv='))) out.push(u); } return out;`, `${EXT}/options.html`);
     closing.expanded = {
@@ -868,7 +872,7 @@ try {
       markOptions: async () => { optionsBaseline = await optionTabs(); },
       optionsOpened: async () => (await optionTabs()).length > optionsBaseline.length,
       closeOptions: () => chrome(`for (const w of Services.wm.getEnumerator('navigator:browser')) for (const t of [...w.gBrowser.tabs]) {
-        const u = t.linkedBrowser.currentURI.spec; if (u.startsWith('about:addons')) w.gBrowser.removeTab(t); }`),
+        const u = t.linkedBrowser.currentURI.spec; if (u.startsWith('about:addons') || (u.startsWith(arguments[0]) && !u.includes('?tv='))) w.gBrowser.removeTab(t); }`, `${EXT}/options.html`),
       async settingsOpen() {
         await closing.addTab('origin', OPT);
         await closing.focus(OPT);

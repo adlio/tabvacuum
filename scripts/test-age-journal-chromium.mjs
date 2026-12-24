@@ -110,6 +110,8 @@ function chromeArgs() {
   return ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-sync',
     '--disable-component-update', '--disable-background-networking', '--disable-default-apps', '--disable-breakpad',
     '--password-store=basic', '--use-mock-keychain', '--no-sandbox',
+    // Built-in extensions also have a background.js worker; leave only the product's.
+    '--disable-component-extensions-with-background-pages',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
     '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
     `--user-data-dir=${PROFILE}`, `--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`,

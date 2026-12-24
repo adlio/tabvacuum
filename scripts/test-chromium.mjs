@@ -3,11 +3,12 @@
 // injected closed-shadow modal and its extension iframe, reached through
 // Playwright's frame tree (the page's own DOM APIs cannot pierce it).
 import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { startDisplay } from './test-display.mjs';
 import { inspectPopup, SEARCH_KEYS } from './test-popup-fixture.mjs';
-import { TITLES, startSite, outputDir, checker, until, sleep, nativeKeys as sendKeys, nativeHold, nativeSequence, captureDisplay, recorder, paletteContrast, nativeClick } from './test-browser-fixtures.mjs';
+import { BACKGROUND, TITLES, startSite, outputDir, checker, until, sleep, nativeKeys as sendKeys, nativeHold, nativeSequence, captureDisplay, recorder, paletteContrast, nativeClick } from './test-browser-fixtures.mjs';
 import { runTabCycle, runSearchClosing } from './test-search-closing.mjs';
 
 // X window titles can show a fallback URL, launch token included, when its page
@@ -74,7 +75,8 @@ try {
   const ready = f => until(() => f.evaluate(() => document.getElementById('results')?.getAttribute('aria-busy') === 'false'), 'search results');
   const rows = f => f.evaluate(() => [...document.querySelectorAll('.result .title')].map(t => t.textContent));
   const selected = f => f.evaluate(() => document.querySelector('.result[data-active="true"] .title')?.textContent);
-  const windowTitle = async p => `${(await p.title()) || p.url()} - Chromium`;
+  // Matched as a substring: the brand after the dash is "Chromium" or "Google Chrome for Testing".
+  const windowTitle = async p => `${(await p.title()) || p.url()} - `;
   async function shortcut(p) {
     await p.bringToFront();
     await native(p, SEARCH_KEYS);
@@ -393,11 +395,11 @@ try {
     await until(async () => (await rows(frame)).length === 2, 'two project matches', 3000).catch(() => {});
     check((await rows(frame)).length === 2, 'two results for screenshot query', await rows(frame));
     await page.emulateMedia({ colorScheme: 'light' });
-    check(await frame.evaluate(() => getComputedStyle(document.body).backgroundColor) === 'rgb(255, 255, 255)', 'light theme in frame');
+    check(await frame.evaluate(() => getComputedStyle(document.body).backgroundColor) === BACKGROUND.light, 'light theme in frame');
     await shot('light-two-results', 'Chromium full 1280x900 X display: real page + native-shortcut overlay, light, query "project"');
     await page.emulateMedia({ colorScheme: 'dark' });
     await until(() => frame.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches), 'dark in frame', 3000).catch(() => {});
-    check(await frame.evaluate(() => getComputedStyle(document.body).backgroundColor) === 'rgb(28, 28, 31)', 'dark theme in frame',
+    check(await frame.evaluate(() => getComputedStyle(document.body).backgroundColor) === BACKGROUND.dark, 'dark theme in frame',
       await frame.evaluate(() => getComputedStyle(document.body).backgroundColor));
     await shot('dark-two-results', 'Chromium full 1280x900 X display: same overlay with prefers-color-scheme dark emulated on the tab');
     await page.emulateMedia({ colorScheme: null });
@@ -560,7 +562,7 @@ try {
       await popupCall('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
       await sleep(200); // Let the hovered button's background transition finish after a theme switch.
       const menu = await popupEval(`(${inspectPopup.toString()})()`);
-      check(menu.scheme === (scheme === 'dark' ? 'rgb(28, 28, 31)' : 'rgb(255, 255, 255)'), `${scheme}: native menu follows browser theme`, menu.scheme);
+      check(menu.scheme === BACKGROUND[scheme], `${scheme}: native menu follows browser theme`, menu.scheme);
       check(menu.visible && menu.noOverflow && menu.sort && menu.status, `${scheme}: native menu layout, sort expansion and status semantics`, menu);
       check(JSON.stringify(menu.shortcut) === JSON.stringify(['Ctrl', 'Shift', '.']) && menu.shortcutLabel === 'Control + Shift + .', `${scheme}: native menu shows actual shortcut as accessible keycaps`, menu);
       check(menu.contrast >= 4.5, `${scheme}: native menu text contrast meets 4.5:1`, menu.contrast);
@@ -583,9 +585,13 @@ try {
     // Settings page only: current-window scope persists.
     const settings = await context.newPage();
     await settings.goto(`${extOrigin}/options.html`);
+    // Settings ignores changes until it has loaded; loading is what checks the default Tabs source.
+    const settingsLoaded = () => settings.waitForFunction(() => document.getElementById('search-default-tabs').checked);
+    await settingsLoaded();
     await settings.locator('#search-scope').selectOption('current');
     await until(async () => (await worker.evaluate(() => chrome.storage.local.get('searchScope'))).searchScope === 'current', 'scope saved');
     await settings.reload();
+    await settingsLoaded();
     check(await settings.locator('#search-scope').inputValue() === 'current', 'scope setting survives reload');
     await settings.close();
     await page.bringToFront();
@@ -934,14 +940,19 @@ try {
     let optionsBaseline = new Set();
     const optionPages = () => context.pages().filter(p => p !== extTab && p !== opt &&
       (p.url().startsWith(`${extOrigin}/options.html`) || p.url().startsWith('chrome://extensions')));
+    const settingsActive = () => api(url => chrome.tabs.query({ active: true }).then(tabs => tabs.some(t => t.url === url)), `${extOrigin}/options.html`);
     const readOptions = () => opt.evaluate(() => ({ state: document.getElementById('content-access-state').textContent,
       message: document.getElementById('content-access-message').textContent }));
     const byUrl = url => api(url => chrome.tabs.query({}).then(tabs => tabs.find(t => t.url === url) || null), url);
     closing.expanded = {
       historyHas: url => api(url => chrome.history.getVisits({ url }).then(v => v.length > 0), url),
       permitted: () => api(origins => chrome.permissions.contains({ origins }), ORIGINS),
-      markOptions: async () => { optionsBaseline = new Set(optionPages()); },
-      optionsOpened: async () => optionPages().some(p => !optionsBaseline.has(p)),
+      markOptions: async () => {
+        optionsBaseline = new Set(optionPages());
+        assert(!(await settingsActive()), 'no Settings tab is in front before Search opens one');
+      },
+      // Settings is a full tab, so Chromium goes to an open one (such as extTab) instead of adding another.
+      optionsOpened: async () => optionPages().some(p => !optionsBaseline.has(p)) || await settingsActive(),
       closeOptions: async () => { for (const p of optionPages()) if (!optionsBaseline.has(p)) await p.close(); },
       async settingsOpen() {
         opt = await context.newPage();
