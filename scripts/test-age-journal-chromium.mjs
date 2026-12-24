@@ -443,6 +443,7 @@ try {
   // ---- Scenario D: HARD CRASH; journal survives, native survives, no false fail-closed
   const preCrash = await tabInfo('delta');
   const jPreCrash = await journal();
+  const crashedAt = Date.now();
   await crash();
   await sleep(1500);
   await relaunch();
@@ -450,16 +451,20 @@ try {
   const postCrash = await tabInfo('delta');
   const jPostCrash = await journal();
   const crashDirty = await dirtyMarker();
+  // Tabs this harness opens after the restart may add entries; nothing older may change.
+  const kept = new Set((jPostCrash?.j ?? []).map(e => JSON.stringify(e)));
+  const added = (jPostCrash?.j ?? []).filter(e => !jPreCrash?.j.some(old => JSON.stringify(old) === JSON.stringify(e)));
   record.crash = {
     tabsRestored: postCrash !== null,
     nativeDeltaMs: (postCrash && preCrash) ? postCrash.lastAccessed - preCrash.lastAccessed : null,
     nativePreserved: !!postCrash && !!preCrash && Math.abs(postCrash.lastAccessed - preCrash.lastAccessed) <= RESTORE_DRIFT_MS,
     journalBefore: jPreCrash, journalAfter: jPostCrash,
-    journalSurvived: JSON.stringify(jPreCrash) === JSON.stringify(jPostCrash),
+    journalSurvived: jPreCrash?.j.length > 0 && jPostCrash?.v === jPreCrash.v && jPostCrash.floor === jPreCrash.floor
+      && jPreCrash.j.every(e => kept.has(JSON.stringify(e))) && added.every(e => e[1] > crashedAt),
     dirtyMarker: crashDirty,
   };
   log(`crash restart: ${JSON.stringify(record.crash)}`);
-  check(record.crash.journalSurvived, 'hard crash: durable storage.local journal survived unchanged', { before: jPreCrash, after: jPostCrash });
+  check(record.crash.journalSurvived, 'hard crash: durable storage.local journal survived with every entry unchanged', { before: jPreCrash, after: jPostCrash });
   check(crashDirty === null, 'hard crash: storage.session dirty marker cleared on restart (fail-open only when journal is intact)', crashDirty);
   if (postCrash !== null) {
     check(record.crash.nativePreserved, 'hard crash: native last-activation (lastAccessed) survived the SIGKILL', { pre: preCrash?.lastAccessed, post: postCrash?.lastAccessed });

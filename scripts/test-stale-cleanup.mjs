@@ -757,7 +757,7 @@ try {
     const before = await snapshot();
     const winsBefore = await api('return (await api.windows.getAll()).length;');
     await b.open();
-    let s = await waitState(x => x.title === DISABLED_TITLE && x.count !== '', 'off state loaded');
+    let s = await waitState(x => x.title === DISABLED_TITLE && x.count !== '' && x.caption !== 'Checking…', 'off state loaded');
     check(s.lang.startsWith('en') && /h1[12]/.test(s.hourCycle || 'h12'), 'popup locale is English 12-hour (oracle applies)', { lang: s.lang, hourCycle: s.hourCycle });
     check(s.title === DISABLED_TITLE && s.caption === null, 'off: title "Stale Tabs" with no automation caption', s);
     check(s.expanded === 'false' && !s.panel, 'off: stale row starts collapsed', s);
