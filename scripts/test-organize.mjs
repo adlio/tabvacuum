@@ -129,6 +129,10 @@ async function openHistoryPage() {
 // Merging moves a named, colored group between windows. With tab group access it
 // keeps both; without it the group survives and the result says what was lost.
 async function mergeGroups({ allowed }) {
+  if (!await B.observer('return Boolean(api.tabs.group && api.tabGroups);')) {
+    console.log('SKIP merge: this browser has no tab groups API (Firefox before 139)');
+    return;
+  }
   await B.observer(`
     const win = await api.windows.create({ url: args });
     const tabs = await api.tabs.query({ windowId: win.id });
@@ -162,12 +166,15 @@ async function undoClose() {
   };
   const offer = async () => (await B.send({ command: 'getCleanupCounts' })).undo;
 
+  const grouping = await B.observer('return Boolean(api.tabs.group && api.tabGroups);');
   // Two copies to close: one inside a named group, one between ungrouped tabs.
   await B.observer(`
     const ids = [];
     for (const url of args) ids.push((await api.tabs.create({ url, active: false })).id);
-    const groupId = await api.tabs.group({ tabIds: ids.slice(1, 4) });
-    await api.tabGroups.update(groupId, { title: 'Undo', color: 'red' });
+    if (api.tabs.group && api.tabGroups) {
+      const groupId = await api.tabs.group({ tabIds: ids.slice(1, 4) });
+      await api.tabGroups.update(groupId, { title: 'Undo', color: 'red' });
+    }
     for (let i = 0; i < 100; i++) {
       if ((await Promise.all(ids.map(id => api.tabs.get(id)))).every((t, i) => t.url === args[i] && t.status === 'complete')) return;
       await new Promise(r => setTimeout(r, 50));
@@ -184,7 +191,7 @@ async function undoClose() {
   const undone = await B.send({ command: 'undoClose', batchId: id });
   const back = await settled(original, 'undo puts every tab back where it was');
   check(undone.message === 'Reopened 2 tabs', 'undo reports the tabs it reopened', undone);
-  check(back.map(t => t.group === groupId).join() === 'false,true,true,true,false,false,false', 'the grouped tab is back in its group', back);
+  if (grouping) check(back.map(t => t.group === groupId).join() === 'false,true,true,true,false,false,false', 'the grouped tab is back in its group', back);
   check(back.every(t => !t.active), 'undo does not switch tabs');
   check(await offer() === null, 'nothing is left to undo');
 
@@ -209,7 +216,7 @@ async function undoGroup() {
     const twins = [];
     for (let i = 0; i < 2; i++) twins.push((await api.tabs.create({ url: args[0], active: false })).id);
     await api.tabs.create({ url: args[1], active: false, pinned: true, index: 0 });
-    await api.tabGroups.update(await api.tabs.group({ tabIds: twins }), { title: 'Gone', color: 'cyan' });
+    if (api.tabs.group && api.tabGroups) await api.tabGroups.update(await api.tabs.group({ tabIds: twins }), { title: 'Gone', color: 'cyan' });
     for (let i = 0; i < 100; i++) {
       if ((await api.tabs.query({})).filter(t => args.includes(t.url) && t.status === 'complete').length === 5) return;
       await new Promise(r => setTimeout(r, 50));
@@ -217,7 +224,7 @@ async function undoGroup() {
     throw new Error('Tabs did not load.');`, [`${base}/whole`, `${base}/pinned`]);
   const whole = () => B.observer(`return {
     tabs: (await api.tabs.query({})).sort((a, b) => a.index - b.index).filter(t => args.includes(t.pendingUrl || t.url)).map(t => [args.indexOf(t.pendingUrl || t.url), t.pinned, t.groupId >= 0]),
-    group: (await api.tabGroups.query({})).filter(g => g.title !== 'Undo' && g.title !== 'Work').map(g => [g.title, g.color]) };`, [`${base}/whole`, `${base}/pinned`]);
+    group: (await api.tabGroups?.query({}) ?? []).filter(g => g.title !== 'Undo' && g.title !== 'Work').map(g => [g.title, g.color]) };`, [`${base}/whole`, `${base}/pinned`]);
   const full = await whole();
   await B.send({ command: 'closeDuplicates' });
   const gone = await whole();
@@ -233,7 +240,8 @@ async function chromiumAdapter(build) {
   const { chromium } = await import('playwright');
   const context = await chromium.launchPersistentContext(await mkdtemp(path.join(work, 'profile-')), {
     headless: true, executablePath: process.env.CHROMIUM_BINARY || chromium.executablePath(),
-    args: [`--disable-extensions-except=${build},${observerDir}`, `--load-extension=${build},${observerDir}`],
+    // Older Chromium only runs extensions in the new headless mode.
+    args: ['--headless=new', `--disable-extensions-except=${build},${observerDir}`, `--load-extension=${build},${observerDir}`],
   });
   const names = new Map();
   for (let i = 0; i < 100 && names.size < 2; i++) {
@@ -315,20 +323,24 @@ async function firefoxAdapter(build) {
     observer: (body, args) => run(observer, body, args),
     visit: async urls => { await driver.switchTo().window(visitor); for (const url of urls) await driver.get(url); },
     // Headless Firefox shows no notification to click, so this sends the event a
-    // click produces, after stopping the event page.
+    // click produces, after stopping the event page. Before Firefox 135 a click
+    // does not wake a stopped page (bug 1932263), so there it is left running.
     clickUndoNotification: async id => {
+      const wakes = parseInt((await driver.getCapabilities()).get('browserVersion'), 10) >= 135;
       await driver.setContext('chrome');
       try {
         const error = await driver.executeAsyncScript(`const done = arguments[arguments.length - 1];
-          (async id => {
+          (async (id, stop) => {
             const { extension } = WebExtensionPolicy.getByID('tabvacuum@adlio');
-            await extension.terminateBackground();
-            if (extension.backgroundState !== 'stopped') throw new Error('Background is ' + extension.backgroundState);
+            if (stop) {
+              await extension.terminateBackground();
+              if (extension.backgroundState !== 'stopped') throw new Error('Background is ' + extension.backgroundState);
+            }
             extension.apiManager.getAPI('notifications', extension).notificationsMap.emit('clicked', id);
-          })(arguments[0]).then(() => done(null), e => done(String(e)));`, id);
+          })(arguments[0], arguments[1]).then(() => done(null), e => done(String(e)));`, id, wakes);
         if (error) throw new Error(error);
       } finally { await driver.setContext('content'); }
-      return { stopped: true };
+      return { stopped: wakes };
     },
     focusMain: () => run(observer, `const t = await api.tabs.getCurrent(); await api.windows.update(t.windowId, { focused: true });`),
     quit: () => driver.quit(),
