@@ -14,6 +14,7 @@ Aaron's Tab Vacuum (ATV) is a browser extension for power-user tab management. F
 - **Sort tabs** — by domain-normalized URL (grouping `http`/`https`, case, and `www.` together), title, last accessed, visit count, or Frequent & recent (visit frequency combined with recency), in either direction, while keeping tab groups contiguous.
 - **Close stale tabs** — review tabs you haven't touched in a while and close them, or opt in to automatic hourly cleanup.
 - **Close blank tabs** — clear out new-tab pages, welcome pages, and search engine homepages (with a live count badge in the toolbar menu).
+- **Undo last close** — reopen the tabs ATV just closed, back where they were, in one click.
 - **Toggle vertical tabs** (Firefox only) — flip Firefox's tab bar between the horizontal strip and the native vertical sidebar with one keystroke.
 
 Search, sorting, merging and cleanup are in the toolbar popup and have keyboard shortcuts. Everything there except Search is also in the right-click menu: on a tab in Firefox, or on the ATV toolbar icon in Chrome. Vertical tabs is shortcut-only. A system notification tells you what each action did, and the popup shows any failure.
@@ -48,8 +49,9 @@ npm run build
 | Toggle vertical tabs (Firefox only) | `Alt+Shift+V` |
 | Close stale tabs | *(unassigned — set manually)* |
 | Close blank tabs | *(unassigned — set manually)* |
+| Undo last close | *(unassigned — set manually)* |
 
-Chrome only allows four suggested shortcuts per extension, so **Close stale tabs** and **Close blank tabs** ship without defaults. You can set or change any shortcut yourself:
+Chrome only allows four suggested shortcuts per extension, so **Close stale tabs**, **Close blank tabs** and **Undo last close** ship without defaults. You can set or change any shortcut yourself:
 
 - **Firefox**: `about:addons` → gear icon → **Manage Extension Shortcuts**.
 - **Chrome**: `chrome://extensions/shortcuts`.
@@ -88,7 +90,13 @@ Choose **Stale Tabs** from the toolbar menu to expand a review panel: set how lo
 
 Turn on **Automatically close stale tabs** in the panel or in Settings to have ATV close qualifying tabs once an hour, with no further confirmation. It's off by default, including after an upgrade, and the toolbar tells you when it's on and roughly when the next automatic close will happen. Either mode always protects the active tab in every window, the last tab in a window, and (optionally) pinned or audio-playing tabs.
 
-Closing is not archiving — your browser's native "Reopen Closed Tab" command may bring a page back, but unsaved page state isn't guaranteed to survive. See the [design notes](docs/design.md#stale-tab-review-and-opt-in-scheduling-r4r7) for how age is tracked and cleanup is scheduled.
+Closing is not archiving. [Undo last close](#undo) reopens the pages, but unsaved changes on them may be lost. See the [design notes](docs/design.md#stale-tab-review-and-opt-in-scheduling-r4r7) for how age is tracked and cleanup is scheduled.
+
+## Undo
+
+After ATV closes tabs, choose **Undo last close** in the toolbar menu, or use the notification: press **Undo** in Chrome, or click the notification itself in Firefox. The tabs return to their old positions, pinned or in their tab group as before. Repeat it to undo earlier closes.
+
+Pages are reopened from their address, so back history and anything typed on the page don't return. ATV remembers closed tabs only until you close the browser, and private ones only until you close your private windows. Firefox doesn't let ATV reopen container tabs or some built-in pages; for those, use the browser's Reopen Closed Tab.
 
 ## Duplicate tabs
 

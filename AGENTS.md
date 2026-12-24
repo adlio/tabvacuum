@@ -6,7 +6,7 @@ JavaScript with no UI framework and no bundler. `scripts/build.js` copies `src/`
 
 ## Where things are
 
-- `docs/prd.md`: numbered requirements (R1-R15).
+- `docs/prd.md`: numbered requirements (R1-R16).
 - `docs/design.md`: architecture, permissions, and the reasons behind non-obvious behavior.
 - `CONTRIBUTING.md`: setup, commands and the real-browser test suites.
 
@@ -16,6 +16,7 @@ JavaScript with no UI framework and no bundler. `scripts/build.js` copies `src/`
 | Search | `search-core.js` (ranking), `search-sources-core.js` (bookmarks, history, contents) | `search-service.js` (data), `search-launcher.js` (opening, authorization) | `search.*`, `search-rows.js`, `search-ui-format.js` |
 | Stale tabs | `stale-core.js`, `stale-age.js` | `stale-service.js` | `stale-ui.js`, shared by the popup and Settings |
 | Duplicate prevention | `duplicate-core.js` | `duplicate-service.js` | `ask.*` |
+| Undo closing tabs | `undo-core.js` | `undo-service.js` | `popup.*`, notifications |
 | Shortcuts and permissions | `shortcuts.js` | | `options-shortcuts.js`, `content-permissions.js` |
 
 `utils.js` holds shared helpers. `search-overlay.js` and `search-content.js` are injected
@@ -36,6 +37,7 @@ into web pages, so each exported function must be self-contained.
 - `tabs.query({})` returns tabs from every window, private ones included. Filter by window and privacy mode.
 - Pinned tabs can't be moved after unpinned tabs. Leave them out of sorts and moves.
 - Never close the last tab in a window.
+- Before closing tabs for the user, call the undo service's `begin()`, and its `commit()` with the tabs that closed.
 - `history.search({ text: url })` matches text, newest first, and can omit the page itself. Use `history.getVisits({ url })` for one URL's visits.
 - `browser.tabGroups` is absent without the `tabGroups` permission (required in Firefox, optional in Chrome).
 - Chrome can stop the service worker at any time. Register listeners synchronously at top level, and keep state that must survive in `storage.session` or `storage.local`.

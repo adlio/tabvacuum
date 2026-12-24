@@ -1158,3 +1158,34 @@ describe('popup settings button and live cleanup counts', () => {
     expect(ui.document.activeElement).toBe(ui.$('sort-options').querySelector('button'));
   });
 });
+
+describe('Undo last close (R16)', () => {
+  const offer = undo => async ({ command }) => {
+    if (command === 'getCleanupCounts') return { duplicates: 0, blanks: 0, undo };
+    if (command === 'undoClose') return { message: 'Reopened 7 tabs' };
+    if (command === 'getStaleState') return { settings: {}, auto: {}, preview: { id: 'p', tabs: [], count: 0 } };
+    return {};
+  };
+  const windows = { windows: { getCurrent: async () => ({ id: 4, incognito: false }) } };
+
+  it('is hidden with nothing to undo', async () => {
+    const ui = setup(offer(null), windows);
+    await settle();
+    expect(ui.$('undo-row').hidden).toBe(true);
+    ui.press(ui.$('btn-undo'));
+    expect(ui.sendMessage).not.toHaveBeenCalledWith(expect.objectContaining({ command: 'undoClose' }));
+  });
+
+  it('shows how many tabs come back and undoes exactly that close', async () => {
+    const ui = setup(offer({ id: 'batch-1', count: 7 }), windows);
+    await settle();
+    expect(ui.$('undo-row').hidden).toBe(false);
+    expect(ui.$('undo-count').textContent).toBe('7');
+    expect(ui.$('undo-count').getAttribute('aria-label')).toBe('7 closed tabs');
+    ui.press(ui.$('btn-undo'));
+    expect(ui.sendMessage).toHaveBeenCalledWith({ command: 'undoClose', windowId: 4, batchId: 'batch-1' });
+    expect(ui.status()).toMatchObject({ tone: 'busy', title: 'Reopening tabs...' });
+    await settle();
+    expect(ui.window.close).toHaveBeenCalledTimes(1);
+  });
+});

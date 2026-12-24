@@ -10,6 +10,7 @@ import { normalizeDefaultSources } from './search-sources-core.js';
 import { createSearchLauncher } from './search-launcher.js';
 import { createStaleService, OPEN_FAILED } from './stale-service.js';
 import { createDuplicateService } from './duplicate-service.js';
+import { createUndoService } from './undo-service.js';
 
 // Bounded history-enrichment limits for visit-count and frecency sorting (R3.1d):
 // concurrency, per-URL timeout and total wall-time budget guarantee sorting
@@ -23,7 +24,13 @@ const HISTORY_SORT_BUDGET_MS = 2500;
 const dupes = createDuplicateService(browser, { notify: message => notify(message) });
 dupes.install();
 
-const search = createSearchService(browser, { beforeOpen: (url, incognito) => dupes.allow(url, incognito) });
+const undo = createUndoService(browser, { beforeOpen: (url, incognito) => dupes.allow(url, incognito) });
+undo.install();
+
+const search = createSearchService(browser, {
+  beforeOpen: (url, incognito) => dupes.allow(url, incognito),
+  beforeClose: undo.begin,
+});
 search.installFocusTracking();
 const launcher = createSearchLauncher(browser, search);
 launcher.installCleanup();
@@ -87,16 +94,34 @@ function saveSettings(settings, windowId) {
   return stale.saveSettings(patch, { windowId, generalKeys: Object.keys(DEFAULTS) });
 }
 
-async function notify(message) {
-  await browser.notifications.create({
+const UNDO_NOTIFICATION = /^undo:(normal|private):(.+)$/;
+const isFirefox = browser.runtime.getURL('').startsWith('moz-extension:');
+
+// `undoable` ({ id, isPrivate }) adds one-click undo for that close (R16.2).
+// Firefox rejects notification buttons, so there the notification is the button.
+async function notify(message, undoable) {
+  const options = {
     type: 'basic',
     title: "Aaron's Tab Vacuum",
     message,
     iconUrl: 'icons/icon-96.png',
-  });
+  };
+  if (!undoable) return void await browser.notifications.create(options);
+  if (isFirefox) options.message = `${message.replace(/\.$/, '')}. Click here to undo.`;
+  else options.buttons = [{ title: 'Undo' }];
+  await browser.notifications.create(`undo:${undoable.isPrivate ? 'private' : 'normal'}:${undoable.id}`, options);
 }
 
-const stale = createStaleService(browser, { notify });
+async function undoFromNotification(notificationId) {
+  const [, space, batchId] = UNDO_NOTIFICATION.exec(notificationId) ?? [];
+  if (!batchId) return;
+  browser.notifications.clear?.(notificationId)?.catch?.(() => {});
+  await runAction(() => undo.undo({ isPrivate: space === 'private', batchId }));
+}
+if (isFirefox) browser.notifications.onClicked?.addListener?.(undoFromNotification);
+else browser.notifications.onButtonClicked?.addListener?.(undoFromNotification);
+
+const stale = createStaleService(browser, { notify, beforeClose: undo.begin });
 stale.install();
 
 const GROUP_ACCESS_HINT = 'Tab group names and colors were not kept. To keep them next time, allow tab group access in Settings > Tab Search.';
@@ -159,14 +184,15 @@ function openStaleControls(tab) {
 // reported separately so the completed tab change is not presented as failed.
 async function runAction(action) {
   let result;
+  let undoable;
   try {
-    result = await action();
+    ({ undoable, ...result } = await action());
   } catch (err) {
     const error = errorText(err);
     result = { error, message: `Error: ${error}` };
   }
   try {
-    await notify(result.message);
+    await notify(result.message, undoable);
   } catch (err) {
     return { ...result, notificationError: errorText(err) };
   }
@@ -191,8 +217,17 @@ async function closeMatchingTabs(findFn, tab) {
   // Keep normal and private windows separate (matters on Firefox's shared worker).
   const tabs = allTabs.filter(t => Boolean(t.incognito) === incognito);
   const { toClose, message } = findFn(tabs, settings);
-  if (toClose.length) await browser.tabs.remove(toClose);
-  return { message };
+  if (!toClose.length) return { message };
+  const commit = await undo.begin(toClose, incognito);
+  try {
+    await browser.tabs.remove(toClose);
+  } catch (err) {
+    // Some may have closed before the failure; those can still be undone.
+    const open = new Set((await browser.tabs.query({}).catch(() => tabs)).map(t => t.id));
+    await commit(toClose.filter(id => !open.has(id)));
+    throw err;
+  }
+  return { message, undoable: await commit(toClose) };
 }
 
 const closeDuplicates = tab => closeMatchingTabs(findDuplicates, tab);
@@ -337,18 +372,27 @@ async function sortTabs(criteria, direction) {
 
 const closeBlankTabs = tab => closeMatchingTabs(findBlankTabs, tab);
 
+async function windowIncognito(windowId) {
+  if (!Number.isSafeInteger(windowId)) return currentIncognito();
+  try { return Boolean((await browser.windows.get(windowId))?.incognito); } catch { return currentIncognito(); }
+}
+
+// The popup names the close it showed, so a newer one is never undone instead.
+async function undoClose({ tab, windowId = tab?.windowId, batchId } = {}) {
+  const isPrivate = tab ? await currentIncognito(tab) : await windowIncognito(windowId);
+  return undo.undo({ isPrivate, windowId, batchId });
+}
+
 async function getCleanupCounts(windowId) {
-  let incognito = false;
-  if (Number.isSafeInteger(windowId)) {
-    try { incognito = Boolean((await browser.windows.get(windowId))?.incognito); } catch { incognito = await currentIncognito(); }
-  } else {
-    incognito = await currentIncognito();
-  }
-  const [settings, allTabs] = await Promise.all([getSettings(), browser.tabs.query({})]);
+  const incognito = await windowIncognito(windowId);
+  const [settings, allTabs, undoable] = await Promise.all([
+    getSettings(), browser.tabs.query({}), undo.peek(incognito).catch(() => null),
+  ]);
   const tabs = allTabs.filter(t => Boolean(t.incognito) === incognito);
   return {
     duplicates: findDuplicates(tabs, settings).toClose.length,
     blanks: findBlankTabs(tabs, settings).toClose.length,
+    undo: undoable,
   };
 }
 
@@ -409,6 +453,7 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     closeDuplicates: () => runAction(() => closeDuplicates()),
     mergeWindows: () => runAction(mergeWindows),
     closeBlankTabs: () => runAction(() => closeBlankTabs()),
+    undoClose: () => runAction(() => undoClose({ windowId: message.windowId, batchId: message.batchId })),
     getSettings,
     getCleanupCounts: () => getCleanupCounts(message.windowId),
     sortTabs: () => runAction(() => sortTabs(message.criteria, message.direction)),
@@ -441,6 +486,7 @@ function createContextMenus(menus) {
   menus.create({ id: 'tv-sort-frecency', parentId: 'tv-sort', title: 'by Frecency', contexts: tabContext });
   menus.create({ id: 'tv-stale', title: 'Review Stale Tabs…', contexts: tabContext });
   menus.create({ id: 'tv-blank', title: 'Close Blank Tabs', contexts: tabContext });
+  menus.create({ id: 'tv-undo', title: 'Undo Last Close', contexts: tabContext });
 }
 
 // Register context menus on install/update (clearing old items first to avoid duplicate-ID errors).
@@ -470,6 +516,7 @@ browser.contextMenus.onClicked.addListener(async (info, tab) => {
     'tv-sort-visit': () => sortTabs('visitCount', 'desc'),
     'tv-sort-frecency': () => sortTabs('frecency', 'desc'),
     'tv-blank': () => closeBlankTabs(tab),
+    'tv-undo': () => undoClose({ tab }),
   };
 
   const action = menuActions[info.menuItemId];
@@ -497,6 +544,7 @@ browser.commands.onCommand.addListener(async (command, tab) => {
     'merge-windows': mergeWindows,
     'sort-tabs': () => sortTabs(),
     'close-blank': () => closeBlankTabs(tab),
+    'undo-close': () => undoClose({ tab }),
     'toggle-vertical-tabs': toggleVerticalTabs,
   };
 

@@ -142,13 +142,18 @@ try {
   async function observeResult() {
     await api('await api.storage.session.remove("feedback.test.result");');
     // Records tab-action replies only; the menu's stale-status reads must not overwrite them.
-    await popup(`const send=browser.runtime.sendMessage.bind(browser.runtime); const actions=['closeDuplicates','mergeWindows','closeBlankTabs','sortTabs'];
+    await popup(`const send=browser.runtime.sendMessage.bind(browser.runtime); const actions=['closeDuplicates','mergeWindows','closeBlankTabs','sortTabs','undoClose'];
       browser.runtime.sendMessage=async msg=>{
       const result=await send(msg); if(actions.includes(msg?.command)) await browser.storage.session.set({'feedback.test.result':result}); return result;};`);
   }
   const readResult = () => api('return (await api.storage.session.get("feedback.test.result"))["feedback.test.result"];');
   async function action(selector) {
     await open(); await observeResult();
+    if (selector === '#btn-undo') {
+      await until(() => popup('return !document.getElementById("undo-row").hidden;'), 'Undo offered');
+      await sleep(400); // the menu fades in
+      await shot('undo-offered');
+    }
     const busy = await popup(`const selector=${JSON.stringify(selector)};
       if(selector.includes('data-criteria')) document.getElementById('btn-sort').click();
       document.querySelector(selector).click();
@@ -169,6 +174,17 @@ try {
   }
   for (const [key, direction] of criteria) await action(`[data-criteria="${key}"][data-direction="${direction}"]`);
   await api(`await api.tabs.create({url:${JSON.stringify(site.base + '/disposable/alpha')},active:false});`);
+  const pages = () => api(`return (await api.tabs.query({})).filter(t => t.url === ${JSON.stringify(site.base + '/disposable/alpha')}).length;`);
+  await action('#btn-dupes');
+  check(await pages() === 1, '#btn-dupes: the duplicate closed');
+  await action('#btn-undo');
+  await until(async () => await pages() === 2, 'duplicate reopened');
+  check(true, '#btn-undo: the duplicate is open again');
+  await open();
+  await sleep(1000);
+  check(await popup('return document.getElementById("undo-row").hidden;'), 'the menu hides Undo once it is used');
+  await popup('window.close();');
+  await until(async () => !await isOpen(), 'menu dismissed');
   await action('#btn-dupes');
   await action('#btn-dupes'); // no-op stays informational
   // Stale Tabs opens inline controls; the row itself never closes tabs or starts an action.

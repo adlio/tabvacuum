@@ -47,7 +47,7 @@ Mac: Command + Shift + period (.)
 Windows and Linux: Ctrl + Shift + period (.)
 Existing installations may retain an earlier or custom shortcut. You can change the binding in your browser's extension shortcut settings.
 
-Closing tabs takes effect immediately. You can try your browser's Reopen Closed Tab command to recover a page; unsaved page content may not return.
+Closing tabs takes effect immediately. Choose Undo last close in the toolbar menu to reopen the tabs ATV just closed, until you close the browser; unsaved page content may not return.
 
 Closing line (Firefox only)
 To change a shortcut, open Firefox's Add-ons Manager, choose the gear menu, then Manage Extension Shortcuts.

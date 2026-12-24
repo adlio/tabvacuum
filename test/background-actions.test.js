@@ -126,7 +126,9 @@ function send(message, sender = POPUP) {
 }
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
-const messages = () => api.notifications.create.mock.calls.map(([n]) => n.message);
+const messages = () => api.notifications.create.mock.calls.map(args => args.at(-1).message);
+// Firefox's notification for a close adds the undo hint after the result.
+const withUndo = message => `${message.replace(/\.$/, '')}. Click here to undo.`;
 
 beforeEach(async () => {
   vi.resetModules();
@@ -157,15 +159,15 @@ describe('popup actions notify once and keep the reply shape', () => {
     expect(typeof result.message).toBe('string');
     expect(result.error).toBeUndefined();
     expect(result.notificationError).toBeUndefined();
-    expect(messages()).toEqual([result.message]);
-    expect(api.notifications.create).toHaveBeenCalledWith(
+    expect(messages()).toEqual([command === 'closeDuplicates' ? withUndo(result.message) : result.message]);
+    expect(api.notifications.create.mock.lastCall.at(-1)).toEqual(
       expect.objectContaining({ type: 'basic', title: "Aaron's Tab Vacuum", iconUrl: 'icons/icon-96.png' }));
   });
 
   it('closes the duplicate tab and notifies its message', async () => {
     const result = await send({ command: 'closeDuplicates' }).replied;
     expect(api.tabs.remove).toHaveBeenCalledWith([3]);
-    expect(messages()).toEqual([result.message]);
+    expect(messages()).toEqual([withUndo(result.message)]);
   });
 
   it('notifies a no-op result', async () => {
@@ -453,7 +455,7 @@ describe('stale tabs', () => {
     const result = await send({ command: 'closeStalePreview', windowId: 1, previewId: state.preview.id }).replied;
     expect(result).toEqual({ message: 'Closed 2 tabs.', closed: 2, skipped: 0, failed: 0 });
     expect(api.tabs.remove.mock.calls).toEqual([[2], [3]]);
-    expect(messages()).toEqual([result.message]);
+    expect(messages()).toEqual([withUndo(result.message)]);
 
     const replay = await send({ command: 'closeStalePreview', windowId: 1, previewId: state.preview.id }).replied;
     expect(replay.error).toMatch(/out of date/);
@@ -680,7 +682,7 @@ describe('bounded history sorting, context isolation, menus, and safe replies', 
       { id: 4, windowId: 2, url: 'about:blank', active: false, pinned: false, audible: false, incognito: true },
     ]);
     const counts = await send({ command: 'getCleanupCounts', windowId: 1 }).replied;
-    expect(counts).toEqual({ duplicates: 1, blanks: 1 });
+    expect(counts).toEqual({ duplicates: 1, blanks: 1, undo: null });
   });
 
   it('degrades gracefully when history lookups reject during visitCount sort', async () => {
@@ -711,5 +713,111 @@ describe('bounded history sorting, context isolation, menus, and safe replies', 
     expect(api.notifications.create).toHaveBeenCalledWith(expect.objectContaining({
       message: expect.stringMatching(/choose a sort order/i),
     }));
+  });
+});
+
+describe('undo after closing tabs (R16)', () => {
+  let created;
+  // From here on, closing and opening tabs changes what tabs.query reports.
+  function liveTabs() {
+    let open = [
+      { id: 1, windowId: 1, index: 0, url: 'https://b.example/', title: 'B', active: true, incognito: false },
+      { id: 2, windowId: 1, index: 1, url: 'https://a.example/', title: 'A', active: false, incognito: false },
+      { id: 3, windowId: 1, index: 2, url: 'https://a.example/', title: 'A', active: false, incognito: false },
+    ];
+    created = [];
+    api.tabs.query.mockImplementation(async () => open.map(t => ({ ...t })));
+    api.tabs.remove.mockImplementation(async ids => { open = open.filter(t => ![ids].flat().includes(t.id)); });
+    api.tabs.create = vi.fn(async properties => { created.push(properties); return { id: 100 + created.length }; });
+  }
+  const counts = async () => (await send({ command: 'getCleanupCounts', windowId: 1 }).replied).undo;
+
+  beforeEach(liveTabs);
+
+  it('offers the close in the popup, reopens it in place, and then has nothing left', async () => {
+    const closed = await send({ command: 'closeDuplicates' }).replied;
+    expect(closed).toEqual({ message: 'Closed 1 duplicate tab' }); // no undo data leaks into the reply
+    const offer = await counts();
+    expect(offer).toEqual({ id: expect.any(String), count: 1 });
+
+    const result = await send({ command: 'undoClose', windowId: 1, batchId: offer.id }).replied;
+    expect(result).toEqual({ message: 'Reopened 1 tab' });
+    expect(created).toEqual([{ windowId: 1, index: 2, url: 'https://a.example/', active: false, discarded: true, title: 'A' }]);
+    expect(await counts()).toBeNull();
+    expect((await send({ command: 'undoClose', windowId: 1, batchId: offer.id }).replied).message).toBe('Nothing to undo');
+    expect(created).toHaveLength(1);
+  });
+
+  it.each([
+    ['shortcut', () => listeners.command('undo-close', { id: 1, windowId: 1, incognito: false })],
+    ['context menu', () => listeners.menu({ menuItemId: 'tv-undo' }, { id: 1, windowId: 1, incognito: false })],
+  ])('the %s undoes the last close', async (_, undo) => {
+    await send({ command: 'closeDuplicates' }).replied;
+    await undo();
+    expect(created).toHaveLength(1);
+    expect(messages().at(-1)).toBe('Reopened 1 tab');
+  });
+
+  it('a close that fails still offers undo for the tabs that did close', async () => {
+    api.tabs.query.mockResolvedValueOnce([
+      { id: 1, windowId: 1, index: 0, url: 'https://a.example/', active: true, incognito: false },
+      { id: 3, windowId: 1, index: 2, url: 'https://a.example/', active: false, incognito: false },
+    ]);
+    const remove = api.tabs.remove.getMockImplementation();
+    api.tabs.remove.mockImplementation(async ids => { await remove(ids); throw new Error('No tab with id'); });
+    const result = await send({ command: 'closeDuplicates' }).replied;
+    expect(result.error).toBe('No tab with id');
+    expect((await counts()).count).toBe(1);
+  });
+
+  it('a close works even when it cannot be remembered', async () => {
+    api.storage.session.set.mockRejectedValue(new Error('quota'));
+    const result = await send({ command: 'closeDuplicates' }).replied;
+    expect(result).toEqual({ message: 'Closed 1 duplicate tab' });
+    expect(messages()).toEqual(['Closed 1 duplicate tab']);
+  });
+
+  it('refuses undo from pages other than the popup and Settings', () => {
+    expect(send({ command: 'undoClose' }, { id: EXT, url: `${BASE}search.html` }).kept).toBeUndefined();
+  });
+});
+
+describe('undo from the notification', () => {
+  async function start(base) {
+    vi.resetModules();
+    api = fakeBrowser();
+    api.runtime.getURL = path => base + path;
+    const clicked = {};
+    for (const event of ['onClicked', 'onButtonClicked']) api.notifications[event] = { addListener: fn => { clicked[event] = fn; } };
+    api.notifications.clear = vi.fn(async () => true);
+    api.tabs.create = vi.fn(async () => ({ id: 50 }));
+    let open = await api.tabs.query({});
+    api.tabs.query.mockImplementation(async () => open);
+    api.tabs.remove.mockImplementation(async ids => { open = open.filter(t => !ids.includes(t.id)); });
+    globalThis.browser = api;
+    await import('../src/background.js');
+    await listeners.command('close-duplicates', { id: 1, windowId: 1, incognito: false });
+    return clicked;
+  }
+
+  it('Firefox: clicking the notification undoes that close', async () => {
+    const clicked = await start(BASE);
+    expect(clicked.onButtonClicked).toBeUndefined();
+    const [id, options] = api.notifications.create.mock.lastCall;
+    expect(options.buttons).toBeUndefined(); // Firefox rejects the whole notification
+    expect(options.message).toBe('Closed 1 duplicate tab. Click here to undo.');
+    await clicked.onClicked(id);
+    expect(api.tabs.create).toHaveBeenCalledTimes(1);
+    await clicked.onClicked('some-other-notification');
+    expect(api.tabs.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('Chrome: the Undo button undoes it, and a click elsewhere does nothing', async () => {
+    const clicked = await start('chrome-extension://abc/');
+    expect(clicked.onClicked).toBeUndefined();
+    const [id, options] = api.notifications.create.mock.lastCall;
+    expect(options).toMatchObject({ message: 'Closed 1 duplicate tab', buttons: [{ title: 'Undo' }] });
+    await clicked.onButtonClicked(id, 0);
+    expect(api.tabs.create).toHaveBeenCalledWith({ windowId: 1, index: 2, url: 'https://a.example/', active: false });
   });
 });

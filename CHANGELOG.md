@@ -10,6 +10,13 @@ and the auto-generated GitHub release notes for each tag.
 
 ## [Unreleased]
 
+### Added
+- **Undo last close** reopens the tabs ATV just closed, whether they were
+  duplicates, blank, stale or closed from Search. They return to the same place,
+  pinned or in their tab group as before. It's in the toolbar menu, the right-click
+  menu and the notification, and you can assign it a shortcut. Repeat it to step
+  back through earlier closes until the browser closes. No new permission is needed.
+
 ### Changed
 - The extension no longer bundles the `webextension-polyfill` library. Every
   supported browser already provides what it was used for.

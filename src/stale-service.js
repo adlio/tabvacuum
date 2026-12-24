@@ -61,6 +61,8 @@ export function createStaleService(api, {
   now = () => Date.now(),
   newId = () => crypto.randomUUID(),
   notify = async () => {},
+  // Remembers tabs so a close can be undone (R16). See undo-service.js.
+  beforeClose = async () => async () => null,
   nativeTrusted = String(api.runtime.getURL('')).startsWith('moz-extension:'),
 } = {}) {
   const local = api.storage.local;
@@ -665,6 +667,8 @@ export function createStaleService(api, {
    */
   async function removeCandidates(candidates, space, rule, policy, { guard, current }) {
     const result = { closed: 0, skipped: 0, failed: 0 };
+    const commit = await beforeClose(candidates.map(candidate => candidate.id), space === 'private');
+    const closedIds = [];
     const stop = index => {
       result.skipped += candidates.length - index;
       result.stopped = true;
@@ -684,10 +688,12 @@ export function createStaleService(api, {
       try {
         await api.tabs.remove(candidate.id);
         result.closed++;
+        closedIds.push(candidate.id);
       } catch {
         result.failed++; // Never retried: the outcome may be uncertain.
       }
     }
+    if (closedIds.length) result.undoable = await commit(closedIds);
     return result;
   }
 
@@ -709,8 +715,9 @@ export function createStaleService(api, {
       };
       if (!await guard()) throw new Error(PREVIEW_EXPIRED);
       const rule = await readRule();
-      const { closed, skipped, failed, stopped } = await removeCandidates(candidates, space, rule, 'manual', { guard, current });
+      const { closed, skipped, failed, stopped, undoable } = await removeCandidates(candidates, space, rule, 'manual', { guard, current });
       const result = { message: manualCloseMessage({ closed, skipped, failed }), closed, skipped, failed };
+      if (undoable) result.undoable = undoable;
       // Actual counts stay in the reply even when the batch was cut short.
       if (stopped) result.error = RULE_CHANGED;
       return result;
@@ -754,7 +761,7 @@ export function createStaleService(api, {
           candidates.map(c => ({ id: c.id, windowId: c.windowId, gen: c.gen, hash: urlHash(c.url) })),
           'normal', rule, 'auto', { guard, current });
         const message = autoCloseMessage(result);
-        if (message) await notify(message).catch(() => {});
+        if (message) await notify(message, result.undoable).catch(() => {});
         return !result.stopped;
       });
     } catch (err) {

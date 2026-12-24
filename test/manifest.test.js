@@ -20,6 +20,7 @@ const COMMANDS = {
   'search-tabs': { suggested_key: { default: 'Ctrl+Shift+Period', mac: 'Command+Shift+Period' }, description: 'Search tabs' },
   'close-stale': { description: 'Review stale tabs' },
   'close-blank': { description: 'Close blank tabs' },
+  'undo-close': { description: 'Undo last close' },
 };
 // Firefox adds the vertical-tab toggle. Chrome keeps the shared four-default set:
 // it has a hard limit of four suggested keys and lacks the verticalTabs API.
@@ -66,7 +67,7 @@ for (const browser of ['firefox', 'chrome']) {
       expect(manifest.options_ui).toEqual({ page: 'options.html', open_in_tab: true });
     });
 
-    it('ships the agreed commands with stale/blank unbound', () => {
+    it('ships the agreed commands with stale/blank/undo unbound', () => {
       // Exact equality covers bindings, descriptions, retained unbound commands
       // and the Firefox-only vertical-tab toggle without a second copy of the table.
       expect(manifest.commands).toEqual(expectedCommands);
