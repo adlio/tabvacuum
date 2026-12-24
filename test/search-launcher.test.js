@@ -1508,7 +1508,8 @@ describe('expanded search sources', () => {
     const env = setup();
     const { api, tabs } = env;
     api.permissions = { contains: vi.fn(async () => permission) };
-    api.history = { search: vi.fn(async ({ text }) => [{ url: 'https://h.test/p?q=1#f', title: `H ${text}`, lastVisitTime: 5 }]) };
+    api.history = { search: vi.fn(async ({ text }) => [{ url: 'https://h.test/p?q=1#f', title: `H ${text}`, lastVisitTime: 5 }]),
+      getVisits: vi.fn(async ({ url }) => (url === 'https://h.test/p?q=1#f' ? [{ visitTime: 5 }] : [])) };
     api.runtime.openOptionsPage = vi.fn(async () => {});
     api.tabs.create = vi.fn(async () => ({ id: 77 }));
     const overlayExecute = api.scripting.executeScript.getMockImplementation();
@@ -1755,7 +1756,7 @@ describe('expanded search sources', () => {
     const token = await open(env);
     const url = 'https://h.test/p?q=1#f';
     expect(await env.send({ command: 'activateHistoryResult', token, url }, frame())).toEqual({ ok: true });
-    expect(env.api.history.search).toHaveBeenCalledWith(expect.objectContaining({ text: url, startTime: 0 }));
+    expect(env.api.history.getVisits).toHaveBeenCalledWith({ url });
     expect(env.api.tabs.create).toHaveBeenCalledWith({ url, windowId: 10, active: true });
     expect(env.api.tabs.sendMessage).toHaveBeenCalledWith(1, expect.objectContaining({ type: 'tabvacuum:close' }), { frameId: 0 });
     expect(env.stored()).toEqual({});
@@ -1776,7 +1777,7 @@ describe('expanded search sources', () => {
     const env = sourcesSetup();
     const token = await open(env, 3);
     await expect(env.send({ command: 'activateHistoryResult', token, url: 'https://h.test/p?q=1#f' }, privateFrame())).rejects.toThrow();
-    expect(env.api.history.search).not.toHaveBeenCalled();
+    expect(env.api.history.getVisits).not.toHaveBeenCalled();
     expect(env.api.tabs.create).not.toHaveBeenCalled();
   });
 

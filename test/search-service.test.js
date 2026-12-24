@@ -299,7 +299,7 @@ describe('expanded search sources', () => {
       { url: 'https://h.test/?a=1#x', title: 'Hist', lastVisitTime: 2 },
       { url: 'https://h.test/?a=1#x', title: 'Hist', lastVisitTime: 9 },
       { url: 'javascript:alert(1)', title: 'evil', lastVisitTime: 10 },
-    ]) };
+    ]), getVisits: vi.fn(async ({ url }) => (url === 'https://h.test/?a=1#x' ? [{ visitTime: 9 }] : [])) };
     api.tabs.create = vi.fn(async () => ({ id: 99 }));
     api.scripting = { executeScript: vi.fn(async ({ target }) => {
       const tab = tabs.find(t => t.id === target.tabId);
@@ -344,7 +344,9 @@ describe('expanded search sources', () => {
   it('opens a history result only if that exact URL is still in history', async () => {
     const { api, service } = sources();
     expect(await service.activateHistory('https://h.test/?a=1#x', 10)).toEqual({ ok: true });
-    expect(api.history.search).toHaveBeenCalledWith(expect.objectContaining({ text: 'https://h.test/?a=1#x', startTime: 0 }));
+    // A text search can miss a page that is in history, so it must not decide.
+    expect(api.history.getVisits).toHaveBeenCalledWith({ url: 'https://h.test/?a=1#x' });
+    expect(api.history.search).not.toHaveBeenCalled();
     expect(api.tabs.create).toHaveBeenCalledWith({ url: 'https://h.test/?a=1#x', windowId: 10, active: true });
     // A near-miss (normalized form) is not accepted.
     await expect(service.activateHistory('https://h.test/?a=1', 10)).rejects.toThrow();
@@ -355,14 +357,14 @@ describe('expanded search sources', () => {
     'refuses unsafe history URL %s before reading history', async url => {
       const { api, service } = sources();
       await expect(service.activateHistory(url, 10)).rejects.toThrow();
-      expect(api.history.search).not.toHaveBeenCalled();
+      expect(api.history.getVisits).not.toHaveBeenCalled();
       expect(api.tabs.create).not.toHaveBeenCalled();
     });
 
   it('refuses private history activation before reading history', async () => {
     const { api, service } = sources();
     await expect(service.activateHistory('https://h.test/?a=1#x', 30)).rejects.toThrow();
-    expect(api.history.search).not.toHaveBeenCalled();
+    expect(api.history.getVisits).not.toHaveBeenCalled();
     expect(api.tabs.create).not.toHaveBeenCalled();
   });
 
@@ -379,7 +381,7 @@ describe('expanded search sources', () => {
 
   it('focuses an already-open tab with the exact URL instead of duplicating it', async () => {
     const { api, service } = sources();
-    api.history.search.mockResolvedValue([{ url: 'https://other.test/', lastVisitTime: 1 }]);
+    api.history.getVisits.mockResolvedValue([{ visitTime: 1 }]);
     expect(await service.activateHistory('https://other.test/', 10)).toEqual({ ok: true });
     expect(api.tabs.update).toHaveBeenCalledWith(2, { active: true });
     expect(api.tabs.create).not.toHaveBeenCalled();
