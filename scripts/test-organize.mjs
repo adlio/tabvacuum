@@ -123,6 +123,10 @@ async function openHistoryPage() {
 // Merging moves a named, colored group between windows. With tab group access it
 // keeps both; without it the group survives and the result says what was lost.
 async function mergeGroups({ allowed }) {
+  if (!await B.observer('return Boolean(api.tabs.group && api.tabGroups);')) {
+    console.log('SKIP merge: this browser has no tab groups API (Firefox before 139)');
+    return;
+  }
   await B.observer(`
     const win = await api.windows.create({ url: args });
     const tabs = await api.tabs.query({ windowId: win.id });
@@ -146,7 +150,8 @@ async function chromiumAdapter(build) {
   const { chromium } = await import('playwright');
   const context = await chromium.launchPersistentContext(await mkdtemp(path.join(work, 'profile-')), {
     headless: true, executablePath: process.env.CHROMIUM_BINARY || chromium.executablePath(),
-    args: [`--disable-extensions-except=${build},${observerDir}`, `--load-extension=${build},${observerDir}`],
+    // Older Chromium only runs extensions in the new headless mode.
+    args: ['--headless=new', `--disable-extensions-except=${build},${observerDir}`, `--load-extension=${build},${observerDir}`],
   });
   const names = new Map();
   for (let i = 0; i < 100 && names.size < 2; i++) {

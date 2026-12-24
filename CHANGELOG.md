@@ -11,6 +11,8 @@ and the auto-generated GitHub release notes for each tag.
 ## [Unreleased]
 
 ### Changed
+- Firefox 128 is now the oldest supported version. Firefox 115 to 127 were listed
+  as supported but refused to install the extension, except Firefox 115.31 and later.
 - The extension no longer bundles the `webextension-polyfill` library. Every
   supported browser already provides what it was used for.
 

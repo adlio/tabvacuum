@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_call: # the release workflow
 
 jobs:
   test:
@@ -22,7 +23,7 @@ jobs:
       - run: npx web-ext lint --source-dir dist/firefox/
 
   browsers:
-    name: ${{ matrix.suite }} (${{ matrix.browser }})
+    name: ${{ matrix.suite }} (${{ matrix.browser }}${{ matrix.version == 'oldest' && ', oldest supported' || '' }})
     # Playwright's pinned release supports named Ubuntu versions, not whatever is latest.
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -31,9 +32,18 @@ jobs:
       matrix:
         browser: [firefox, chromium]
         suite: [search, focus, stale, feedback, organize, dupes]
+        version: [current]
         include:
-          - browser: chromium
-            suite: age
+          - { browser: chromium, suite: age, version: current }
+          # The versions the manifests name as the minimum. CONTRIBUTING.md says
+          # why the other suites are left out.
+          - { browser: firefox, suite: focus, version: oldest }
+          - { browser: firefox, suite: stale, version: oldest }
+          - { browser: firefox, suite: feedback, version: oldest }
+          - { browser: firefox, suite: organize, version: oldest }
+          - { browser: chromium, suite: focus, version: oldest }
+          - { browser: chromium, suite: feedback, version: oldest }
+          - { browser: chromium, suite: organize, version: oldest }
     env:
       KIROCREW_SCRATCH: ${{ github.workspace }}/.browser-tests
       XVFB_BINARY: /usr/bin/Xvfb
@@ -52,15 +62,35 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb ffmpeg libxtst6 dbus-daemon dbus-x11 python3-pil
       - name: Install the Chromium that Playwright pins
-        if: matrix.browser == 'chromium'
+        if: matrix.browser == 'chromium' && matrix.version == 'current'
         run: npx playwright install --with-deps chromium
       - name: Use the runner's Firefox
-        if: matrix.browser == 'firefox'
+        if: matrix.browser == 'firefox' && matrix.version == 'current'
         run: |
           echo "FIREFOX_BINARY=$(readlink -f "$(command -v firefox)")" >> "$GITHUB_ENV"
           echo "GECKODRIVER=$GECKOWEBDRIVER/geckodriver" >> "$GITHUB_ENV"
           firefox --version
           "$GECKOWEBDRIVER/geckodriver" --version
+      - name: Install the oldest supported Chrome
+        if: matrix.browser == 'chromium' && matrix.version == 'oldest'
+        run: |
+          npx playwright install-deps chromium
+          major=$(jq -r .minimum_chrome_version src/manifest.chrome.json)
+          version=$(curl -fsSL --retry 3 "https://googlechromelabs.github.io/chrome-for-testing/LATEST_RELEASE_$major")
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/chrome.zip" "https://storage.googleapis.com/chrome-for-testing-public/$version/linux64/chrome-linux64.zip"
+          unzip -q "$RUNNER_TEMP/chrome.zip" -d "$RUNNER_TEMP"
+          echo "CHROMIUM_BINARY=$RUNNER_TEMP/chrome-linux64/chrome" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/chrome-linux64/chrome" --version
+      - name: Install the oldest supported Firefox
+        if: matrix.browser == 'firefox' && matrix.version == 'oldest'
+        # geckodriver 0.37 cannot install add-ons in Firefox this old.
+        run: |
+          version=$(jq -r .browser_specific_settings.gecko.strict_min_version src/manifest.firefox.json)
+          curl -fsSL --retry 3 "https://archive.mozilla.org/pub/firefox/releases/$version/linux-x86_64/en-US/firefox-$version.tar.bz2" | tar -xj -C "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "https://github.com/mozilla/geckodriver/releases/download/v0.36.0/geckodriver-v0.36.0-linux64.tar.gz" | tar -xz -C "$RUNNER_TEMP"
+          echo "FIREFOX_BINARY=$RUNNER_TEMP/firefox/firefox" >> "$GITHUB_ENV"
+          echo "GECKODRIVER=$RUNNER_TEMP/geckodriver" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/firefox/firefox" --version
       - run: node scripts/build.js
       - name: Run the suite
         run: |
@@ -70,7 +100,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.suite }}-${{ matrix.browser }}
+          name: ${{ matrix.suite }}-${{ matrix.browser }}-${{ matrix.version }}
           include-hidden-files: true
           path: |
             .browser-tests/**/*.png
