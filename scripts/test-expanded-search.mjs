@@ -174,7 +174,8 @@ async function historyFlow(ctx) {
   const { a, x, check, press, settle, open, dismiss, setSource, tok } = ctx;
   const { base, originUrl } = a;
   const u = { alpha: `${base}/archive/quasar-${tok}-alpha`, open: `${base}/archive/quasar-${tok}-open`, titled: `${base}/archive/plain-${newToken('pt')}` };
-  u.query = `${u.alpha}?v=2`;
+  // Encoded characters: Firefox's history text search cannot find this address.
+  u.query = `${u.alpha}?v=2&q=caf%C3%A9%20menu`;
   u.hash = `${u.alpha}#part`;
   pageTitles.set(pathOf(u.titled), `Archive quasar ${tok} titled`);
   // Real visits: load each page in a fresh background tab, then close it.
@@ -189,7 +190,7 @@ async function historyFlow(ctx) {
     await a.cleanup([url], []);
   }
   await a.addTab('origin', u.open);
-  ctx.created.push(u.open, u.alpha);
+  ctx.created.push(u.open, u.alpha, u.query);
   const seedUrls = [u.alpha, u.query, u.hash, u.titled, u.open];
   let seedState;
   const seeded = await until(async () => (seedState = await Promise.all(seedUrls.map(async url => ({ url, seen: await x.historyHas(url) })))).every(item => item.seen), 'history seeded', 8000).catch(() => false);
@@ -237,6 +238,18 @@ async function historyFlow(ctx) {
   const opened = await until(async () => (await a.activeUrl()) === u.alpha, 'history page opened', 8000).catch(() => false);
   check(opened && await a.exists(originUrl) && await a.tabCount() === tabsBefore + 1 && !(await ctx.visible()),
     'history: Enter opens the history page in a new tab and closes search; origin tab kept', { active: await a.activeUrl(), tabsBefore, after: await a.tabCount() });
+
+  // An address with encoded characters opens too.
+  await open();
+  await a.type(tok);
+  await setSource('history', true);
+  s = await settle(s => s.rows.some(r => r.history && r.url === u.query));
+  s = await press(['Tab']);
+  for (let i = 0; i < 12 && s.rows.find(r => r.active)?.url !== u.query; i++) s = await press(['Down'], 150);
+  await a.keys(['Return']);
+  const encoded = await until(async () => (await a.activeUrl()) === u.query, 'encoded history page opened', 8000).catch(() => false);
+  check(encoded, 'history: Enter opens a page whose address has encoded characters', { active: await a.activeUrl(), before: brief(s) });
+  await dismiss();
 
   ({ s } = await open());
   check(!s.history.checked && !s.content.checked && s.query === '' && s.rows.every(r => !r.history), 'history: extras reset on reopen', brief(s));

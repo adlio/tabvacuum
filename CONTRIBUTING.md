@@ -33,7 +33,7 @@ npm run lint           # ESLint, then build and web-ext lint
 | `npm run test:stale:firefox` / `npm run test:stale:chromium` | stale-tab review and automatic cleanup |
 | `npm run test:age:chromium` | Chromium last-activated age tracking and the restart-safety journal |
 | `npm run test:feedback:firefox` / `npm run test:feedback:chromium` | toolbar action feedback and the period search shortcut |
-| `npm run test:organize:firefox` / `npm run test:organize:chromium` | Merge windows keeps group names and colors, and history sorts count the right page. Headless; needs no Xvfb |
+| `npm run test:organize:firefox` / `npm run test:organize:chromium` | Merge windows keeps group names and colors, history sorts count the right page, and Search opens a page with many newer ones under its address. Headless; needs no Xvfb |
 | `npm run test:dupes:firefox` / `npm run test:dupes:chromium` | duplicate-tab prevention: Switch mode, Ask first, the never-list, and the bulk/restore heuristics |
 
 `npm run test:firefox` and `npm run test:chromium` keep their previous meaning: build, then run that browser's search suite. Narrow a search suite further by passing a flag, e.g. `npm run test:search:firefox -- --acceptance-only` (also `--closing-only` and `--expanded-only`).

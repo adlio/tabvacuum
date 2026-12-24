@@ -9,7 +9,6 @@ import {
 import { BOOKMARK_PERMISSION, CONTENT_ORIGINS, isExtensionPageUrl, mapLimit, withTimeout } from './utils.js';
 
 const HINT_TIPS = new Set(['tabs', 'bookmarks', 'history', 'content']);
-const HISTORY_RECHECK_LIMIT = 1000;
 const BOOKMARK_EVENTS = ['onCreated', 'onRemoved', 'onChanged', 'onMoved', 'onChildrenReordered', 'onImportEnded'];
 
 export function createSearchService(api, { contentTimeoutMs = CONTENT_TIMEOUT_MS, beforeOpen = async () => {} } = {}) {
@@ -311,8 +310,11 @@ export function createSearchService(api, { contentTimeoutMs = CONTENT_TIMEOUT_MS
     if (!isSafeWebUrl(url)) throw new Error('Choose a page from the results.');
     const scope = await loadScope(windowId);
     if (scope.incognito) throw new Error('History is not searched in private windows.');
-    const items = await api.history.search({ text: url, startTime: 0, maxResults: HISTORY_RECHECK_LIMIT });
-    if (!Array.isArray(items) || !items.some(item => item?.url === url)) {
+    // getVisits looks up this exact URL. history.search matches text: Firefox finds
+    // nothing for an address with encoded characters (%20), and newer pages under
+    // the same address can push the page out of its results.
+    const visits = await api.history.getVisits({ url });
+    if (!Array.isArray(visits) || !visits.length) {
       throw new Error('That page is no longer in your history.');
     }
     const open = scope.tabs.find(tab => tab.url === url && !isSearchPage(tab.pendingUrl));
