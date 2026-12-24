@@ -1,15 +1,56 @@
 name: Release
 
+# Run from main with the "Run workflow" button: it tags the version in
+# package.json and publishes it. Pushing the tag by hand works too. Each store has
+# its own job, so "Re-run failed jobs" retries one without repeating the other.
 on:
+  workflow_dispatch:
   push:
     tags:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release
 
 jobs:
-  release:
+  check:
+    name: Ready to release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      tag: ${{ steps.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - id: check
+        run: node scripts/release-check.mjs
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.WEB_EXT_API_KEY }}
+          WEB_EXT_API_SECRET: ${{ secrets.WEB_EXT_API_SECRET }}
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+      - run: node scripts/new-permissions.mjs >> "$GITHUB_STEP_SUMMARY"
+
+  ci:
+    name: CI
+    needs: check
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    name: Package
+    needs: ci
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,38 +59,117 @@ jobs:
           node-version: '22'
           cache: 'npm'
       - run: npm ci
-      - run: npx eslint src/ test/ scripts/build.js vitest.config.js
-      - run: npx vitest run
       - run: npm run package
-      - run: npx web-ext lint --source-dir dist/firefox/
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          files: |
-            artifacts/tabvacuum-firefox.zip
-            artifacts/tabvacuum-chrome.zip
+          name: packages
+          path: artifacts/*.zip
+          if-no-files-found: error
+
+  github:
+    name: Tag and GitHub release
+    needs: [check, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Create the tag
+        run: |
+          if git rev-parse --verify --quiet "refs/tags/$TAG" >/dev/null; then
+            echo "$TAG already exists"
+          else
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git tag -a "$TAG" -m "Aaron's Tab Vacuum $VERSION"
+            git push origin "refs/tags/$TAG"
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: artifacts
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.check.outputs.tag }}
+          files: artifacts/*.zip
           generate_release_notes: true
 
-      - name: Publish to Firefox Add-ons
-        if: env.WEB_EXT_API_KEY != ''
+  firefox:
+    name: Publish to Firefox
+    needs: github
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run build
+      # Does not wait for Mozilla's approval: a slow one would fail this job, and
+      # Firefox Add-ons refuses a retry of a version it already has.
+      - name: Submit to Firefox Add-ons
         env:
           WEB_EXT_API_KEY: ${{ secrets.WEB_EXT_API_KEY }}
           WEB_EXT_API_SECRET: ${{ secrets.WEB_EXT_API_SECRET }}
-        run: npx web-ext sign --source-dir dist/firefox/ --channel listed --api-key="$WEB_EXT_API_KEY" --api-secret="$WEB_EXT_API_SECRET"
+        run: npx web-ext sign --source-dir dist/firefox/ --channel listed --approval-timeout 0
 
-      - name: Publish to Chrome Web Store
-        if: env.CHROME_EXTENSION_ID != ''
+  # Chrome uploads and publishes in separate jobs. When it wants a privacy
+  # justification only the second fails, and it can be re-run without a new upload.
+  chrome-upload:
+    name: Upload to Chrome
+    needs: github
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: artifacts
+      - run: npx chrome-webstore-upload upload --source artifacts/tabvacuum-chrome.zip
         env:
-          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
-          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
-          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
-          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+          EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+          CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+
+  chrome-publish:
+    name: Publish to Chrome
+    needs: chrome-upload
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx chrome-webstore-upload publish
+        env:
+          EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+          CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+      - name: Say what Chrome needs
+        if: failure()
         run: |
-          npx chrome-webstore-upload-cli upload \
-            --source artifacts/tabvacuum-chrome.zip \
-            --extension-id "$CHROME_EXTENSION_ID" \
-            --client-id "$CHROME_CLIENT_ID" \
-            --client-secret "$CHROME_CLIENT_SECRET" \
-            --refresh-token "$CHROME_REFRESH_TOKEN" \
-            --auto-publish
+          {
+            echo 'Chrome has the new version but did not publish it. The log above says why.'
+            echo 'Fix it in the [developer dashboard](https://chrome.google.com/webstore/devconsole), then re-run the failed jobs.'
+            echo
+            node scripts/new-permissions.mjs
+          } >> "$GITHUB_STEP_SUMMARY"
