@@ -22,6 +22,9 @@ and the auto-generated GitHub release notes for each tag.
   supported browser already provides what it was used for.
 
 ### Fixed
+- **Search** opens every history result it lists. Firefox refused pages whose
+  address has encoded characters such as `%20`, and both browsers refused a page
+  with more than 1,000 newer history entries under its address.
 - **Search** keeps its keyboard hints on screen in very small windows, where the
   source buttons used to push them off the bottom.
 

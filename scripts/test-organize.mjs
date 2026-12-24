@@ -1,6 +1,7 @@
-// Real-browser checks for Merge windows, history-based sorting and Undo, against the
-// built extension. Unit tests mock the browser APIs, so they cannot notice a
-// missing manifest permission or how each browser's history search ranks pages.
+// Real-browser checks for Merge windows, history-based sorting, opening a history
+// result and Undo, against the built extension. Unit tests mock the browser APIs,
+// so they cannot notice a missing manifest permission or how each browser's
+// history search ranks pages.
 //
 // Usage, from the package root after `npm run build`:
 //   node scripts/test-organize.mjs firefox|chromium
@@ -49,6 +50,7 @@ try {
   await session(dist, async () => {
     console.log(`INFO ${BROWSER} ${B.version}`);
     await visitSort();
+    await openHistoryPage();
     await mergeGroups({ allowed: BROWSER === 'firefox' });
     await undoClose();
     await undoGroup();
@@ -106,6 +108,22 @@ async function visitSort() {
     const web = order.filter(url => url.startsWith(base)).map(url => url.slice(base.length));
     check(web.indexOf('/') !== -1 && web.indexOf('/') < web.indexOf('/rare'), `${criteria}: the most visited page sorts first`, { reply, web });
   }
+}
+
+// Search opens a page that is in history however many newer pages share its
+// address, and still refuses one that is not. Runs the built service against
+// the browser's own history.
+async function openHistoryPage() {
+  const site = `${base}/news/`;
+  await B.observer(`await api.history.addUrl({ url: args });
+    for (let i = 0; i < 1100; i++) await api.history.addUrl({ url: args + 'story-' + i });`, site);
+  const activate = url => B.atv(`const { createSearchService } = await import(api.runtime.getURL('search-service.js'));
+    const { id } = await api.windows.getCurrent();
+    return createSearchService(api).activateHistory(args, id).then(() => 'opened', error => error.message);`, url);
+  const opened = await activate(site);
+  check(opened === 'opened', 'history: a page with 1,100 newer pages under its address opens', opened);
+  const missing = await activate(`${site}never-visited`);
+  check(/no longer in your history/.test(missing), 'history: a page that is not in history is refused', missing);
 }
 
 // Merging moves a named, colored group between windows. With tab group access it
@@ -230,6 +248,7 @@ async function chromiumAdapter(build) {
   return {
     version: context.browser()?.version() ?? 'unknown',
     send: message => page.evaluate(m => chrome.runtime.sendMessage(m), message),
+    atv: (body, args = null) => page.evaluate(`(async (api, args) => { ${body} })(chrome, ${JSON.stringify(args)})`),
     hasTabGroups: () => page.evaluate(() => Boolean(chrome.tabGroups)),
     observer: (body, args = null) => names.get('observer').evaluate(
       `(async (api, args) => { ${body} })(chrome, ${JSON.stringify(args)})`),
@@ -291,6 +310,7 @@ async function firefoxAdapter(build) {
   return {
     version: (await driver.getCapabilities()).get('browserVersion'),
     send: message => run(main, 'return await api.runtime.sendMessage(args);', message),
+    atv: (body, args) => run(main, body, args),
     hasTabGroups: () => run(main, 'return Boolean(api.tabGroups);'),
     observer: (body, args) => run(observer, body, args),
     visit: async urls => { await driver.switchTo().window(visitor); for (const url of urls) await driver.get(url); },
