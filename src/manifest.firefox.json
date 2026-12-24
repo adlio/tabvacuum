@@ -83,6 +83,9 @@
     "close-blank": {
       "description": "Close blank tabs"
     },
+    "undo-close": {
+      "description": "Undo last close"
+    },
     "toggle-vertical-tabs": {
       "suggested_key": {
         "default": "Alt+Shift+V"

@@ -70,6 +70,9 @@
     },
     "close-blank": {
       "description": "Close blank tabs"
+    },
+    "undo-close": {
+      "description": "Undo last close"
     }
   }
 }

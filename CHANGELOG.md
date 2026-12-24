@@ -10,6 +10,13 @@ and the auto-generated GitHub release notes for each tag.
 
 ## [Unreleased]
 
+### Added
+- **Undo last close** reopens the tabs ATV just closed, whether they were
+  duplicates, blank, stale or closed from Search. They return to the same place,
+  pinned or in their tab group as before. It's in the toolbar menu, the right-click
+  menu and the notification, and you can assign it a shortcut. Repeat it to step
+  back through earlier closes until the browser closes. No new permission is needed.
+
 ### Changed
 - Firefox 128 is now the oldest supported version. Firefox 115 to 127 were listed
   as supported but refused to install the extension, except Firefox 115.31 and later.

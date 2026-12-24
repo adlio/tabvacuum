@@ -1245,6 +1245,25 @@ try {
       check(mid.normal.every(id => end.normal.includes(id)) && Object.keys(end.private).length > Object.keys(mid.private).length,
         'incognito-worker activity adds private ages and leaves normal ages untouched', { mid, end });
     }
+    // Undo (R16): a private close is offered only in private windows, and is
+    // forgotten with the last one.
+    const privateApi = name === 'chromium' ? b.privateApi : api;
+    const secret = urlOf('private-undo');
+    await privateApi(`const w = (await api.windows.getAll()).find(w => w.incognito);
+      for (let i = 0; i < 2; i++) await api.tabs.create({ url: ${JSON.stringify(secret)}, active: false, windowId: w.id }); return true;`);
+    await until(async () => await privateApi(`return (await api.tabs.query({})).filter(t => t.incognito && t.url === ${JSON.stringify(secret)}).length === 2;`), 'private copies loaded');
+    // The test display has no window manager, so give the private window focus as
+    // opening its menu would, and reopen the menu if new tabs dismissed it.
+    await privateApi('const w = (await api.windows.getAll()).find(w => w.incognito); await api.windows.update(w.id, { focused: true }); return true;');
+    if (!await isOpen()) await b.open({ private: true });
+    const offered = `const w = await browser.windows.getCurrent(); return (await browser.runtime.sendMessage({ command: "getCleanupCounts", windowId: w.id })).undo;`;
+    await popup('return await browser.runtime.sendMessage({ command: "closeDuplicates" });');
+    const offer = await popup(offered);
+    check(offer?.count === 1, 'a private close can be undone from the private menu', offer);
+    const saved = await api('return await api.storage.session.get(["undo.normal", "undo.private"]);');
+    check(!JSON.stringify(saved['undo.normal'] ?? []).includes('private-'), 'a private close is recorded apart from normal ones');
+    // Chrome's workers share this storage, so nothing private may be in it.
+    if (name === 'chromium') check(saved['undo.private'] === undefined, 'a private close stays in private storage', Object.keys(saved));
     await closePopup();
     const localStore = await api('return await api.storage.local.get(null);');
     const keys = Object.keys(localStore);
@@ -1260,7 +1279,16 @@ try {
       journal.j.every(e => Array.isArray(e) && e.length === 2 && e.every(n => typeof n === 'number')));
     check(journalShapeOk, 'durable age journal, if present, is timestamp-only (version + floor + numeric entries)', localStore.staleAgeJournal);
     check(!keys.some(k => k !== 'staleAgeJournal' && /private|age|preview|lease|intent/i.test(k)), 'no private or per-tab metadata in persistent storage', keys);
+    check(!JSON.stringify(localStore).includes('private-undo'), 'closed private tabs never reach persistent storage');
     await win.close();
+    const forgotten = await until(async () => !(await api('return await api.storage.session.get("undo.private");'))['undo.private'], 'private undo forgotten', 5000).then(() => true, () => false);
+    const later = await b.openPrivate(urlOf('private-later'));
+    await sleep(1000);
+    await b.open({ private: true });
+    const next = await popup(offered);
+    check(forgotten && next === null, 'a new private session cannot undo closes from the last one', { forgotten, next });
+    await closePopup();
+    await later.close();
     // The browser may have restarted (phase F), so look the normal window up again.
     await api('const w = (await api.windows.getAll()).find(x => !x.incognito); if (w) await api.windows.update(w.id, { focused: true }); return true;');
     await b.raiseMain().catch(() => {});

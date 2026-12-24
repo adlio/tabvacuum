@@ -11,7 +11,7 @@ import { BOOKMARK_PERMISSION, CONTENT_ORIGINS, isExtensionPageUrl, mapLimit, wit
 const HINT_TIPS = new Set(['tabs', 'bookmarks', 'history', 'content']);
 const BOOKMARK_EVENTS = ['onCreated', 'onRemoved', 'onChanged', 'onMoved', 'onChildrenReordered', 'onImportEnded'];
 
-export function createSearchService(api, { contentTimeoutMs = CONTENT_TIMEOUT_MS, beforeOpen = async () => {} } = {}) {
+export function createSearchService(api, { contentTimeoutMs = CONTENT_TIMEOUT_MS, beforeOpen = async () => {}, beforeClose = async () => async () => null } = {}) {
   const prefix = api.extension?.inIncognitoContext ? 'search.focus.private.' : 'search.focus.';
   const focusKey = id => `${prefix}${id}`;
   const filterKey = incognito => (incognito ? 'search.filter.private' : 'search.filter.normal');
@@ -414,6 +414,8 @@ export function createSearchService(api, { contentTimeoutMs = CONTENT_TIMEOUT_MS
     const { scope, settings, inScope } = await closePolicy(windowId);
     const order = [...ids.filter(id => id !== originTabId), ...ids.filter(id => id === originTabId)];
 
+    // Closing from Search can be undone from the menu like any other close (R16).
+    const commit = await beforeClose(order.filter(id => inScope.has(id)), scope.incognito);
     const closedIds = [];
     const skipped = [];
     const failedIds = [];
@@ -426,6 +428,7 @@ export function createSearchService(api, { contentTimeoutMs = CONTENT_TIMEOUT_MS
       }
       if (guard && !await guard(tabId)) {
         skipped.push(...order.slice(index).map(id => ({ tabId: id, reason: 'changed' })));
+        if (closedIds.length) await commit(closedIds);
         return { ok: true, closedIds, skipped, failedIds, stopped: true };
       }
       try {
@@ -435,6 +438,7 @@ export function createSearchService(api, { contentTimeoutMs = CONTENT_TIMEOUT_MS
         failedIds.push(tabId);
       }
     }
+    if (closedIds.length) await commit(closedIds);
     return { ok: true, closedIds, skipped, failedIds };
   }
 

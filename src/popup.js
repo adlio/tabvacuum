@@ -11,6 +11,7 @@ const ACTIONS = {
   mergeWindows: { busy: 'Merging windows...', failed: 'Could not merge windows' },
   closeStalePreview: { busy: 'Closing stale tabs...', failed: 'Could not close stale tabs' },
   closeBlankTabs: { busy: 'Closing blank tabs...', failed: 'Could not close blank tabs' },
+  undoClose: { busy: 'Reopening tabs...', failed: 'Could not reopen tabs' },
   sortTabs: { failed: 'Could not sort tabs' },
   launchSearch: { failed: 'Could not open Search tabs' },
 };
@@ -32,12 +33,13 @@ export function startPopup({ document, window, browser, locale }) {
   const main = document.querySelector('main');
   const sortOptions = $('sort-options');
   const actionButtons = [
-    $('btn-search'), $('btn-merge'), $('btn-sort'), $('btn-dupes'), $('btn-stale'), $('btn-blank'),
+    $('btn-search'), $('btn-merge'), $('btn-sort'), $('btn-dupes'), $('btn-stale'), $('btn-blank'), $('btn-undo'),
     ...sortOptions.querySelectorAll('button'), $('stale-review'), $('stale-close'),
   ];
   const status = { box: $('status'), spinner: $('status-spinner'), title: $('status-title'), detail: $('status-detail'), close: $('status-close'), review: $('status-review') };
   let pending = false;
   let dismissed = false;
+  let undoId; // the close that Undo names, from the latest counts
 
   function render({ tone, title, detail = '', busy = false, closable = false, reviewable = false }) {
     status.box.dataset.tone = tone;
@@ -140,6 +142,10 @@ export function startPopup({ document, window, browser, locale }) {
   bind('btn-dupes', 'closeDuplicates', { title: ACTIONS.closeDuplicates.busy });
   bind('btn-merge', 'mergeWindows', { title: ACTIONS.mergeWindows.busy });
   bind('btn-blank', 'closeBlankTabs', { title: ACTIONS.closeBlankTabs.busy });
+  $('btn-undo').addEventListener('click', () => {
+    if (!undoId) return;
+    run($('btn-undo'), 'undoClose', { windowId: stale.windowId, batchId: undoId }, { title: ACTIONS.undoClose.busy });
+  });
   // Opening the menu granted activeTab for this window's page; the background
   // shows search over it (or in a separate window) and this menu gets out of the way.
   bind('btn-search', 'launchSearch');
@@ -203,6 +209,9 @@ export function startPopup({ document, window, browser, locale }) {
     if (dismissed || !isLatest()) return;
     setCountBadge(countEls.duplicates, reply?.duplicates, 'duplicate tab');
     setCountBadge(countEls.blanks, reply?.blanks, 'blank tab');
+    undoId = reply?.undo?.id;
+    $('undo-row').hidden = !undoId;
+    setCountBadge($('undo-count'), reply?.undo?.count, 'closed tab');
   }
 
   // ---- Stale tabs (R4) ----
