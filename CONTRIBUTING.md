@@ -33,7 +33,7 @@ npm run lint           # ESLint, then build and web-ext lint
 | `npm run test:stale:firefox` / `npm run test:stale:chromium` | stale-tab review and automatic cleanup |
 | `npm run test:age:chromium` | Chromium last-activated age tracking and the restart-safety journal |
 | `npm run test:feedback:firefox` / `npm run test:feedback:chromium` | toolbar action feedback and the period search shortcut |
-| `npm run test:organize:firefox` / `npm run test:organize:chromium` | Merge windows keeps group names and colors, and history sorts count the right page. Headless; needs no Xvfb |
+| `npm run test:organize:firefox` / `npm run test:organize:chromium` | Merge windows keeps group names and colors, history sorts count the right page, Search opens a page with many newer ones under its address, and Undo puts closed tabs back. Headless; needs no Xvfb |
 | `npm run test:dupes:firefox` / `npm run test:dupes:chromium` | duplicate-tab prevention: Switch mode, Ask first, the never-list, and the bulk/restore heuristics |
 
 `npm run test:firefox` and `npm run test:chromium` keep their previous meaning: build, then run that browser's search suite. Narrow a search suite further by passing a flag, e.g. `npm run test:search:firefox -- --acceptance-only` (also `--closing-only` and `--expanded-only`).
@@ -44,6 +44,17 @@ The duplicate-tab-prevention probe behind the design doc (`scripts/probe-duplica
 
 ## Continuous integration
 
-CI (`.github/workflows/ci.yml`) runs ESLint, the unit tests with coverage limits, the build, and the Firefox `web-ext lint` on every PR against `main` and every push to it. It also runs each browser suite above as its own job, on the runner's Firefox and Playwright's pinned Chromium; a failed job keeps its screenshots and results as an artifact. The `CI passed` check succeeds only when all of them do.
+CI (`.github/workflows/ci.yml`) runs ESLint, the unit tests with coverage limits, the build, and the Firefox `web-ext lint` on every PR against `main` and every push to it. It also runs each browser suite above as its own job, on the runner's Firefox and Playwright's pinned Chromium, and the search focus, action feedback and organize suites (plus stale tabs in Firefox) on the oldest versions the manifests support. A failed job keeps its screenshots and results as an artifact. The `CI passed` check succeeds only when all of them do.
 
-`.github/workflows/release.yml` runs on `v*` tags: it re-runs CI, builds, zips `dist/firefox/` and `dist/chrome/`, creates a GitHub Release with both zips attached, and publishes to the Firefox Add-ons and Chrome Web Store listings.
+The other suites are not run on the oldest versions because the tests themselves depend on newer browsers: the search suite's simulated typing does not reach Search in Firefox 128 (native keys in the focus suite do) and it loses track of the Search frame in Chrome 127, the stale suite needs an age for never-opened tabs that Chrome 127 does not report (the extension keeps those tabs), and duplicate prevention relies on newer startup and age behavior.
+
+## Releasing
+
+1. Merge a PR that sets the new version (`npm version X.Y.Z --no-git-tag-version`) and moves the `CHANGELOG.md` entries from Unreleased into a section for it.
+2. On GitHub, open **Actions > Release**, choose **Run workflow**, and run it from `main`. Pushing a `vX.Y.Z` tag starts the same workflow.
+
+`.github/workflows/release.yml` first checks that the version, changelog, tag and store credentials are in order. It then re-runs all of CI, browser suites included, creates the tag and the GitHub release, and publishes to each store in its own job. If a store fails, fix the cause and choose **Re-run jobs > Re-run failed jobs**; the other store is not repeated.
+
+When the Chrome manifest lists a permission the last release did not, `.github/workflows/new-permissions.yml` comments on the PR. Chrome accepts the upload but refuses to publish until the permission is explained in the dashboard's **Privacy practices** tab, so the "Publish to Chrome" job fails once and is then re-run.
+
+The workflow reads these repository secrets: `WEB_EXT_API_KEY`, `WEB_EXT_API_SECRET`, `CHROME_EXTENSION_ID`, `CHROME_PUBLISHER_ID` (developer dashboard, Account settings), `CHROME_CLIENT_ID`, `CHROME_CLIENT_SECRET` and `CHROME_REFRESH_TOKEN`.

@@ -124,7 +124,7 @@ Superseded in part by Search sources (R15) below: the Search in disclosure becam
 
 `search-sources-core.js` composes stable `tab:<id>` and `history:<exact URL>` entries. It applies unchanged `rankTabs` first, appends content-only open tabs, then history matches. The newest history entry for each exact URL wins; query and fragment components are preserved. History matches with an eligible open URL become open-tab results rather than duplicates. Content snippets attach only when both tab ID and URL still match. History entries have no closing controls; entering multi-select hides history rather than treating it as selectable tabs. Automatic recomposition preserves the highlighted key; a vanished target disarms closing and cancels queued navigation/close actions. A close's own adjacent-row behavior remains unchanged.
 
-`search-service.js` reads matching browser history using `startTime: 0` and 101 candidates to report the latest-100 limit. It never reads history in a private context. `activateHistoryResult` validates the normal context and HTTP/HTTPS URL, rechecks exact history membership, then focuses an eligible open tab or creates a tab in the origin window. It never edits browser history. Host permissions use HTTP/HTTPS origins in Chrome's `optional_host_permissions` and Firefox's `optional_permissions` for the declared Firefox 115 floor. `content-permissions.js` requests access synchronously inside the Settings click handler, reports denial and errors, and provides revocation. The browser retains the grant; the palette never auto-enables contents after a grant.
+`search-service.js` reads matching browser history using `startTime: 0` and 101 candidates to report the latest-100 limit. It never reads history in a private context. `activateHistoryResult` validates the normal context and HTTP/HTTPS URL, rechecks exact history membership with `history.getVisits` (a text search can miss a page that is there), then focuses an eligible open tab or creates a tab in the origin window. It never edits browser history. Host permissions use HTTP/HTTPS origins in Chrome's `optional_host_permissions` and Firefox's `optional_permissions` for the declared Firefox 128 floor. `content-permissions.js` requests access synchronously inside the Settings click handler, reports denial and errors, and provides revocation. The browser retains the grant; the palette never auto-enables contents after a grant.
 
 Content traversal uses the self-contained `searchPageContent` function in the top frame's isolated world. It excludes hidden/editable/form/script/frame/shadow-tree content, checks every visited node against time/node budgets and returns only a bounded matching snippet plus the exact document URL. The service checks live scope/privacy/URL and optional permission before each injection and drops results after navigation, cancellation or permission loss. At most 100 eligible tabs and four concurrent page tasks are attempted. Coverage distinguishes searched, skipped and partially searched pages; there is no background index or persisted text. Browser execution, not a regex or downloaded code string, runs the bundled function.
 
@@ -232,3 +232,25 @@ Not covered by the probe and left to real-browser acceptance tests: native Dupli
 Real-browser findings: in both Firefox 161 and Chromium 145 the original page entry before the prompt is not reachable with Back (Firefox reports `canGoBack: false`; Chromium's `tabs.goBack` fails with "Cannot find a next page in history"), because both skip an entry the user never interacted with. Pressing Back on the prompt therefore does nothing; the prompt stays usable. `tabs.goBack` from the extension still worked in Firefox. The service therefore restores a page (open copy closed, or a prompt with no entry) with `tabs.goBack`, then `tabs.goForward`, then `tabs.update(url)` when the URL is known; a restored prompt with nothing to restore says so on the page.
 
 Harness rows A1-A10 (`scripts/test-dupes.mjs`) cover the prompt, Enter to switch, Keep both and Back afterwards, Back on the prompt, the open copy closing, Ctrl+W then Ctrl+Shift+T on a prompt, opened-from-match, a bulk open, a private window, and Firefox containers.
+
+## Undo closing tabs (R16)
+
+`undo-core.js` holds the rules and `undo-service.js` the browser calls. Whatever closes tabs calls `begin(tabIds, isPrivate)` first, which snapshots their addresses, positions and groups, then `commit(closedIds)` with the tabs that really closed. Positions come from before the first removal, so opening tabs by ascending index puts each one back.
+
+**Why not `browser.sessions`.** It would restore back history, but:
+
+- It is a new permission. [Chrome lists](https://developer.chrome.com/docs/extensions/reference/permissions-list) an extra warning for `sessions` combined with `tabs` or `history`, both of which ATV has, and new permissions need a store justification before a release can publish.
+- Both browsers return at most [25 closed tabs](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/sessions/MAX_SESSION_RESULTS), and a cleanup can close far more.
+
+**Storage.** Normal closes are in `storage.session` (in memory, limited to 25 closes and 2 million characters). Firefox keeps private ones there too, under their own key, and clears them when the last private window closes. Chrome's private worker shares `storage.session` with the normal worker and is stopped before it can clear anything, so it uses Cache storage instead, which belongs to the private session and is deleted with it.
+
+**Browser limits, checked in Firefox 128 and 162 and Chromium 127 and 159.** Firefox before 139 has no tab groups.
+
+| | Firefox | Chrome |
+|---|---|---|
+| Opening a page asleep | `discarded: true`, so a large undo loads nothing until you visit a tab; refused for pinned tabs | no option; reopened tabs load in the background |
+| Container tabs | need the `cookies` permission, so they are left out rather than opened with the wrong sign-in | not applicable |
+| Pages an extension cannot open | `about:` (except blank and new tab), `file:`, `data:`, `chrome:` | none found |
+| Notification button | rejects the whole notification | supported |
+| Notification used after the background has stopped | works from Firefox 135 and in later 128 ESR updates ([bug 1932263](https://bugzilla.mozilla.org/show_bug.cgi?id=1932263)); before that the click does nothing, and the menu still offers Undo | expected to work, since events wake the worker; not tested |
+| Name and color of a group that closed completely | restored | restored only with tab group access |

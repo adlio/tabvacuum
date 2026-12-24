@@ -11,6 +11,7 @@ const COMMAND_DETAILS = {
   'toggle-vertical-tabs': 'Flip between horizontal tabs and the vertical sidebar',
   'close-stale': 'Open the Stale Tabs review panel',
   'close-blank': 'Remove new-tab, welcome, and empty search pages',
+  'undo-close': 'Reopen the tabs Tab Vacuum closed last',
 };
 
 const COMMAND_ORDER = [
@@ -21,6 +22,7 @@ const COMMAND_ORDER = [
   'toggle-vertical-tabs',
   'close-stale',
   'close-blank',
+  'undo-close',
 ];
 
 function createKeyboardIcon(document) {

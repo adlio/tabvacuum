@@ -44,7 +44,7 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "tabvacuum@adlio",
-      "strict_min_version": "115.0",
+      "strict_min_version": "128.0",
       "data_collection_permissions": {
         "required": ["none"],
         "optional": []
@@ -82,6 +82,9 @@
     },
     "close-blank": {
       "description": "Close blank tabs"
+    },
+    "undo-close": {
+      "description": "Undo last close"
     },
     "toggle-vertical-tabs": {
       "suggested_key": {

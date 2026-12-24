@@ -1,0 +1,40 @@
+name: New permissions
+
+# Keeps one comment on a PR whose Chrome manifest lists permissions the last release
+# did not, because Chrome will not publish them without a privacy justification.
+on:
+  pull_request:
+    branches: [main]
+    paths: [src/manifest.chrome.json, package.json]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  notice:
+    name: Chrome privacy notice
+    # PRs from forks get a read-only token, which cannot comment.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          marker='<!-- new-permissions -->'
+          notice=$(node scripts/new-permissions.mjs)
+          comments="repos/$GITHUB_REPOSITORY/issues"
+          id=$(gh api "$comments/$PR/comments?per_page=100" --jq "[.[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\")))][0].id // empty")
+          body="$marker"$'\n'"$notice"
+          if [ -z "$notice" ]; then
+            # A later push took the permission out again.
+            [ -z "$id" ] || gh api -X DELETE "$comments/comments/$id"
+          elif [ -n "$id" ]; then
+            gh api -X PATCH "$comments/comments/$id" -f body="$body" >/dev/null
+          else
+            gh api "$comments/$PR/comments" -f body="$body" >/dev/null
+          fi

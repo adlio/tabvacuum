@@ -1,6 +1,7 @@
-// Real-browser checks for Merge windows and history-based sorting, against the
-// built extension. Unit tests mock the browser APIs, so they cannot notice a
-// missing manifest permission or how each browser's history search ranks pages.
+// Real-browser checks for Merge windows, history-based sorting, opening a history
+// result and Undo, against the built extension. Unit tests mock the browser APIs,
+// so they cannot notice a missing manifest permission or how each browser's
+// history search ranks pages.
 //
 // Usage, from the package root after `npm run build`:
 //   node scripts/test-organize.mjs firefox|chromium
@@ -49,7 +50,10 @@ try {
   await session(dist, async () => {
     console.log(`INFO ${BROWSER} ${B.version}`);
     await visitSort();
+    await openHistoryPage();
     await mergeGroups({ allowed: BROWSER === 'firefox' });
+    await undoClose();
+    await undoGroup();
   });
   if (BROWSER === 'chromium') {
     const granted = path.join(work, 'granted');
@@ -59,7 +63,10 @@ try {
     manifest.permissions.push('tabGroups');
     manifest.optional_permissions = manifest.optional_permissions.filter(name => name !== 'tabGroups');
     await writeFile(path.join(granted, 'manifest.json'), JSON.stringify(manifest));
-    await session(granted, () => mergeGroups({ allowed: true }));
+    await session(granted, async () => {
+      await mergeGroups({ allowed: true });
+      await undoGroup();
+    });
   }
 } finally {
   server.close();
@@ -103,9 +110,29 @@ async function visitSort() {
   }
 }
 
+// Search opens a page that is in history however many newer pages share its
+// address, and still refuses one that is not. Runs the built service against
+// the browser's own history.
+async function openHistoryPage() {
+  const site = `${base}/news/`;
+  await B.observer(`await api.history.addUrl({ url: args });
+    for (let i = 0; i < 1100; i++) await api.history.addUrl({ url: args + 'story-' + i });`, site);
+  const activate = url => B.atv(`const { createSearchService } = await import(api.runtime.getURL('search-service.js'));
+    const { id } = await api.windows.getCurrent();
+    return createSearchService(api).activateHistory(args, id).then(() => 'opened', error => error.message);`, url);
+  const opened = await activate(site);
+  check(opened === 'opened', 'history: a page with 1,100 newer pages under its address opens', opened);
+  const missing = await activate(`${site}never-visited`);
+  check(/no longer in your history/.test(missing), 'history: a page that is not in history is refused', missing);
+}
+
 // Merging moves a named, colored group between windows. With tab group access it
 // keeps both; without it the group survives and the result says what was lost.
 async function mergeGroups({ allowed }) {
+  if (!await B.observer('return Boolean(api.tabs.group && api.tabGroups);')) {
+    console.log('SKIP merge: this browser has no tab groups API (Firefox before 139)');
+    return;
+  }
   await B.observer(`
     const win = await api.windows.create({ url: args });
     const tabs = await api.tabs.query({ windowId: win.id });
@@ -125,11 +152,96 @@ async function mergeGroups({ allowed }) {
   }
 }
 
+// Undo puts closed tabs back in place, in their group, from each entry point.
+async function undoClose() {
+  const url = slug => `${base}/undo-${slug}`;
+  const strip = () => B.observer(`return (await api.tabs.query({})).filter(t => (t.pendingUrl || t.url).includes('/undo-') || /undo-/.test(t.title))
+    .sort((a, b) => a.index - b.index).map(t => ({ url: t.pendingUrl || t.url, group: t.groupId, active: t.active }));`);
+  const settled = async (expected, label) => {
+    let now;
+    await until(async () => JSON.stringify((now = await strip()).map(t => t.url)) === JSON.stringify(expected.map(url)), label)
+      .catch(() => {});
+    check(JSON.stringify(now?.map(t => t.url)) === JSON.stringify(expected.map(url)), label, now);
+    return now;
+  };
+  const offer = async () => (await B.send({ command: 'getCleanupCounts' })).undo;
+
+  const grouping = await B.observer('return Boolean(api.tabs.group && api.tabGroups);');
+  // Two copies to close: one inside a named group, one between ungrouped tabs.
+  await B.observer(`
+    const ids = [];
+    for (const url of args) ids.push((await api.tabs.create({ url, active: false })).id);
+    if (api.tabs.group && api.tabGroups) {
+      const groupId = await api.tabs.group({ tabIds: ids.slice(1, 4) });
+      await api.tabGroups.update(groupId, { title: 'Undo', color: 'red' });
+    }
+    for (let i = 0; i < 100; i++) {
+      if ((await Promise.all(ids.map(id => api.tabs.get(id)))).every((t, i) => t.url === args[i] && t.status === 'complete')) return;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    throw new Error('Tabs did not load.');`, ['a', 'b', 'a', 'c', 'd', 'a', 'e'].map(url));
+  const original = ['a', 'b', 'a', 'c', 'd', 'a', 'e'];
+  const start = await settled(original, 'undo fixture is open');
+  const groupId = start[1].group;
+
+  const closed = await B.send({ command: 'closeDuplicates' });
+  await settled(['a', 'b', 'c', 'd', 'e'], 'duplicates closed');
+  const { id, count } = await offer() ?? {};
+  check(count === 2, 'the menu offers to undo both tabs', { closed, count });
+  const undone = await B.send({ command: 'undoClose', batchId: id });
+  const back = await settled(original, 'undo puts every tab back where it was');
+  check(undone.message === 'Reopened 2 tabs', 'undo reports the tabs it reopened', undone);
+  if (grouping) check(back.map(t => t.group === groupId).join() === 'false,true,true,true,false,false,false', 'the grouped tab is back in its group', back);
+  check(back.every(t => !t.active), 'undo does not switch tabs');
+  check(await offer() === null, 'nothing is left to undo');
+
+  // The notification's Undo, with the background stopped since the close.
+  // Duplicate prevention is on, and must not close the reopened copies.
+  await B.send({ command: 'saveSettings', settings: { preventDuplicates: true } });
+  await B.send({ command: 'closeDuplicates' });
+  await settled(['a', 'b', 'c', 'd', 'e'], 'duplicates closed again');
+  const clicked = await B.clickUndoNotification(`undo:normal:${(await offer()).id}`);
+  await settled(original, `undo from the notification${clicked.stopped ? ', after the background stopped' : ''}`);
+  await new Promise(r => setTimeout(r, 2500));
+  await settled(original, 'duplicate prevention keeps the reopened tabs');
+  await B.send({ command: 'saveSettings', settings: { preventDuplicates: false } });
+}
+
+// A group that closed completely is rebuilt, and a pinned tab comes back pinned.
+async function undoGroup() {
+  await B.send({ command: 'saveSettings', settings: { skipPinned: false } });
+  await B.observer(`
+    await api.tabs.create({ url: args[0], active: false });
+    await api.tabs.create({ url: args[1], active: false, pinned: true, index: 0 });
+    const twins = [];
+    for (let i = 0; i < 2; i++) twins.push((await api.tabs.create({ url: args[0], active: false })).id);
+    await api.tabs.create({ url: args[1], active: false, pinned: true, index: 0 });
+    if (api.tabs.group && api.tabGroups) await api.tabGroups.update(await api.tabs.group({ tabIds: twins }), { title: 'Gone', color: 'cyan' });
+    for (let i = 0; i < 100; i++) {
+      if ((await api.tabs.query({})).filter(t => args.includes(t.url) && t.status === 'complete').length === 5) return;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    throw new Error('Tabs did not load.');`, [`${base}/whole`, `${base}/pinned`]);
+  const whole = () => B.observer(`return {
+    tabs: (await api.tabs.query({})).sort((a, b) => a.index - b.index).filter(t => args.includes(t.pendingUrl || t.url)).map(t => [args.indexOf(t.pendingUrl || t.url), t.pinned, t.groupId >= 0]),
+    group: (await api.tabGroups?.query({}) ?? []).filter(g => g.title !== 'Undo' && g.title !== 'Work').map(g => [g.title, g.color]) };`, [`${base}/whole`, `${base}/pinned`]);
+  const full = await whole();
+  await B.send({ command: 'closeDuplicates' });
+  const gone = await whole();
+  await B.send({ command: 'undoClose' });
+  let again;
+  await until(async () => JSON.stringify((again = await whole()).tabs) === JSON.stringify(full.tabs), 'tabs reopened').catch(() => {});
+  check(gone.tabs.length === 2 && JSON.stringify(again.tabs) === JSON.stringify(full.tabs), 'undo restores pinned tabs and a group that closed completely', { full, gone, again });
+  if (await B.hasTabGroups()) check(JSON.stringify(again.group).includes('["Gone","cyan"]'), 'the rebuilt group keeps its name and color', again.group);
+  await B.send({ command: 'saveSettings', settings: { skipPinned: true } });
+}
+
 async function chromiumAdapter(build) {
   const { chromium } = await import('playwright');
   const context = await chromium.launchPersistentContext(await mkdtemp(path.join(work, 'profile-')), {
     headless: true, executablePath: process.env.CHROMIUM_BINARY || chromium.executablePath(),
-    args: [`--disable-extensions-except=${build},${observerDir}`, `--load-extension=${build},${observerDir}`],
+    // Older Chromium only runs extensions in the new headless mode.
+    args: ['--headless=new', `--disable-extensions-except=${build},${observerDir}`, `--load-extension=${build},${observerDir}`],
   });
   const names = new Map();
   for (let i = 0; i < 100 && names.size < 2; i++) {
@@ -144,11 +256,21 @@ async function chromiumAdapter(build) {
   return {
     version: context.browser()?.version() ?? 'unknown',
     send: message => page.evaluate(m => chrome.runtime.sendMessage(m), message),
+    atv: (body, args = null) => page.evaluate(`(async (api, args) => { ${body} })(chrome, ${JSON.stringify(args)})`),
     hasTabGroups: () => page.evaluate(() => Boolean(chrome.tabGroups)),
     observer: (body, args = null) => names.get('observer').evaluate(
       `(async (api, args) => { ${body} })(chrome, ${JSON.stringify(args)})`),
     visit: async urls => { for (const url of urls) await visitor.goto(url); },
     focusMain: () => page.bringToFront(),
+    // Chromium has no native banner to press here, so the browser's own event
+    // object delivers the press to the extension's listener.
+    clickUndoNotification: async id => {
+      await names.get('atv').evaluate(async name => {
+        if (!(name in await chrome.notifications.getAll())) throw new Error('No undo notification');
+        chrome.notifications.onButtonClicked.dispatch(name, 0);
+      }, id);
+      return { stopped: false };
+    },
     quit: () => context.close(),
   };
 }
@@ -196,9 +318,30 @@ async function firefoxAdapter(build) {
   return {
     version: (await driver.getCapabilities()).get('browserVersion'),
     send: message => run(main, 'return await api.runtime.sendMessage(args);', message),
+    atv: (body, args) => run(main, body, args),
     hasTabGroups: () => run(main, 'return Boolean(api.tabGroups);'),
     observer: (body, args) => run(observer, body, args),
     visit: async urls => { await driver.switchTo().window(visitor); for (const url of urls) await driver.get(url); },
+    // Headless Firefox shows no notification to click, so this sends the event a
+    // click produces, after stopping the event page. Before Firefox 135 a click
+    // does not wake a stopped page (bug 1932263), so there it is left running.
+    clickUndoNotification: async id => {
+      const wakes = parseInt((await driver.getCapabilities()).get('browserVersion'), 10) >= 135;
+      await driver.setContext('chrome');
+      try {
+        const error = await driver.executeAsyncScript(`const done = arguments[arguments.length - 1];
+          (async (id, stop) => {
+            const { extension } = WebExtensionPolicy.getByID('tabvacuum@adlio');
+            if (stop) {
+              await extension.terminateBackground();
+              if (extension.backgroundState !== 'stopped') throw new Error('Background is ' + extension.backgroundState);
+            }
+            extension.apiManager.getAPI('notifications', extension).notificationsMap.emit('clicked', id);
+          })(arguments[0], arguments[1]).then(() => done(null), e => done(String(e)));`, id, wakes);
+        if (error) throw new Error(error);
+      } finally { await driver.setContext('content'); }
+      return { stopped: wakes };
+    },
     focusMain: () => run(observer, `const t = await api.tabs.getCurrent(); await api.windows.update(t.windowId, { focused: true });`),
     quit: () => driver.quit(),
   };

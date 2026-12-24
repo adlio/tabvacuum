@@ -9,10 +9,9 @@ import {
 import { BOOKMARK_PERMISSION, CONTENT_ORIGINS, isExtensionPageUrl, mapLimit, withTimeout } from './utils.js';
 
 const HINT_TIPS = new Set(['tabs', 'bookmarks', 'history', 'content']);
-const HISTORY_RECHECK_LIMIT = 1000;
 const BOOKMARK_EVENTS = ['onCreated', 'onRemoved', 'onChanged', 'onMoved', 'onChildrenReordered', 'onImportEnded'];
 
-export function createSearchService(api, { contentTimeoutMs = CONTENT_TIMEOUT_MS, beforeOpen = async () => {} } = {}) {
+export function createSearchService(api, { contentTimeoutMs = CONTENT_TIMEOUT_MS, beforeOpen = async () => {}, beforeClose = async () => async () => null } = {}) {
   const prefix = api.extension?.inIncognitoContext ? 'search.focus.private.' : 'search.focus.';
   const focusKey = id => `${prefix}${id}`;
   const filterKey = incognito => (incognito ? 'search.filter.private' : 'search.filter.normal');
@@ -311,8 +310,11 @@ export function createSearchService(api, { contentTimeoutMs = CONTENT_TIMEOUT_MS
     if (!isSafeWebUrl(url)) throw new Error('Choose a page from the results.');
     const scope = await loadScope(windowId);
     if (scope.incognito) throw new Error('History is not searched in private windows.');
-    const items = await api.history.search({ text: url, startTime: 0, maxResults: HISTORY_RECHECK_LIMIT });
-    if (!Array.isArray(items) || !items.some(item => item?.url === url)) {
+    // getVisits looks up this exact URL. history.search matches text: Firefox finds
+    // nothing for an address with encoded characters (%20), and newer pages under
+    // the same address can push the page out of its results.
+    const visits = await api.history.getVisits({ url });
+    if (!Array.isArray(visits) || !visits.length) {
       throw new Error('That page is no longer in your history.');
     }
     const open = scope.tabs.find(tab => tab.url === url && !isSearchPage(tab.pendingUrl));
@@ -412,6 +414,8 @@ export function createSearchService(api, { contentTimeoutMs = CONTENT_TIMEOUT_MS
     const { scope, settings, inScope } = await closePolicy(windowId);
     const order = [...ids.filter(id => id !== originTabId), ...ids.filter(id => id === originTabId)];
 
+    // Closing from Search can be undone from the menu like any other close (R16).
+    const commit = await beforeClose(order.filter(id => inScope.has(id)), scope.incognito);
     const closedIds = [];
     const skipped = [];
     const failedIds = [];
@@ -424,6 +428,7 @@ export function createSearchService(api, { contentTimeoutMs = CONTENT_TIMEOUT_MS
       }
       if (guard && !await guard(tabId)) {
         skipped.push(...order.slice(index).map(id => ({ tabId: id, reason: 'changed' })));
+        if (closedIds.length) await commit(closedIds);
         return { ok: true, closedIds, skipped, failedIds, stopped: true };
       }
       try {
@@ -433,6 +438,7 @@ export function createSearchService(api, { contentTimeoutMs = CONTENT_TIMEOUT_MS
         failedIds.push(tabId);
       }
     }
+    if (closedIds.length) await commit(closedIds);
     return { ok: true, closedIds, skipped, failedIds };
   }
 
