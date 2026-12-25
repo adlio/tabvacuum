@@ -7,53 +7,33 @@
 }
 
 :root {
-  color-scheme: light;
-  --background: #ffffff;
-  --surface: #fafafa;
-  --foreground: #18181b;
-  --muted: #f4f4f5;
-  --muted-foreground: #62626d;
-  --border: #e4e4e7;
-  --hover: #f4f4f5;
-  --selected: #e4e4ec;
-  --selected-muted-foreground: #52525b;
-  --ring: #71717a;
-  --accent: #5b50b6;
-  --accent-soft: #f2f0fc;
-  --brand: #c45140;
-  --brand-ring: rgba(196, 81, 64, 0.24);
-  --success: #15803d;
-  --danger: #b91c1c;
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.06);
-  --shadow-lg: 0 10px 24px rgba(0, 0, 0, 0.14);
+  color-scheme: light dark;
+  --background: light-dark(#ffffff, #18181b);
+  --surface: light-dark(#fafafa, #1f1f23);
+  --foreground: light-dark(#18181b, #f4f4f5);
+  --muted: light-dark(#f4f4f5, #27272b);
+  --muted-foreground: light-dark(#62626d, #aaaab4);
+  --border: light-dark(#e4e4e7, #323238);
+  --hover: light-dark(#f4f4f5, #27272b);
+  --selected: light-dark(#e4e4ec, #3f3f46);
+  --selected-muted-foreground: light-dark(#52525b, #c4c4cd);
+  --ring: light-dark(#71717a, #a1a1aa);
+  --accent: light-dark(#5b50b6, #c3baff);
+  --accent-soft: light-dark(#f2f0fc, #2d293e);
+  --brand: light-dark(#c45140, #ffab99);
+  --brand-ring: light-dark(rgba(196, 81, 64, 0.24), rgba(255, 171, 153, 0.26));
+  --success: light-dark(#15803d, #4ade80);
+  --danger: light-dark(#b91c1c, #fca5a5);
+  --shadow-xs: 0 1px 2px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.24));
+  --shadow-lg: 0 10px 24px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.45));
   --radius: 12px;
   --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --background: #18181b;
-    --surface: #1f1f23;
-    --foreground: #f4f4f5;
-    --muted: #27272b;
-    --muted-foreground: #aaaab4;
-    --border: #323238;
-    --hover: #27272b;
-    --selected: #3f3f46;
-    --selected-muted-foreground: #c4c4cd;
-    --ring: #a1a1aa;
-    --accent: #c3baff;
-    --accent-soft: #2d293e;
-    --brand: #ffab99;
-    --brand-ring: rgba(255, 171, 153, 0.26);
-    --success: #4ade80;
-    --danger: #fca5a5;
-    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.24);
-    --shadow-lg: 0 10px 28px rgba(0, 0, 0, 0.45);
-  }
-}
+/* Search keeps the look it opened with when it moves to another page or window. */
+:root[data-scheme="light"] { color-scheme: light; }
+:root[data-scheme="dark"] { color-scheme: dark; }
 
 body {
   font-family: var(--font-family);

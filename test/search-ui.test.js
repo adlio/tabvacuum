@@ -8,10 +8,11 @@ import { El, mountFixture } from './mocks/dom.js';
 const html = readFileSync(new URL('../src/search.html', import.meta.url), 'utf8');
 const js = readFileSync(new URL('../src/search.js', import.meta.url), 'utf8');
 
-function setup({ top = false, search = '', noTabsApi = false, platform = 'Linux x86_64', platformInfo, closeResponse, initial, sources, bundle = true, handoff, permissions } = {}) {
+function setup({ top = false, search = '', noTabsApi = false, platform = 'Linux x86_64', platformInfo, closeResponse, initial, sources, bundle = true, handoff, permissions, dark = false } = {}) {
   const { document, byId } = mountFixture(html);
+  document.documentElement = new El('html');
   const parent = { postMessage: vi.fn() };
-  const window = Object.assign(new El('#window'), { location: { search }, navigator: { platform }, close: vi.fn(), postMessage: vi.fn(), setTimeout: (...args) => setTimeout(...args) });
+  const window = Object.assign(new El('#window'), { location: { search }, matchMedia: query => ({ matches: dark && query === '(prefers-color-scheme: dark)' }), navigator: { platform }, close: vi.fn(), postMessage: vi.fn(), setTimeout: (...args) => setTimeout(...args) });
   window.parent = top ? window : parent;
   const tabEvents = {};
   for (const name of ['onRemoved', 'onCreated', 'onAttached', 'onDetached', 'onUpdated']) {
@@ -512,7 +513,7 @@ describe('select multiple mode', () => {
     ui.key('x');
     await settle();
     expect(closes(ui)).toEqual([{ command: 'closeSearchTabs', token: 'good', tabIds: [2, 1], state: {
-      query: '', mode: 'select', sources: { tabs: true, bookmarks: false, history: false, content: false }, highlight: 'tab:3', checked: [2, 1], order: [2, 3, 1], focus: 'list',
+      query: '', scheme: 'light', mode: 'select', sources: { tabs: true, bookmarks: false, history: false, content: false }, highlight: 'tab:3', checked: [2, 1], order: [2, 3, 1], focus: 'list',
     } }]);
     expect(ids(ui)).toEqual([3]);
     expect(ui.mode()).toBe('select');
@@ -1927,7 +1928,7 @@ describe('closing the tab that hosts search (0.5.2)', () => {
     ui.keys('j', 'x', 'k', 'x'); // Closes the host (1); the rest is queued.
     await settle();
     expect(closes(ui)[1]).toEqual({ command: 'closeSearchTabs', token: 'good', tabIds: [1], state: {
-      query: '', mode: 'tabs', sources: { tabs: true, bookmarks: false, history: false, content: false }, highlight: 'tab:1', checked: [], order: [3, 1], focus: 'list',
+      query: '', scheme: 'light', mode: 'tabs', sources: { tabs: true, bookmarks: false, history: false, content: false }, highlight: 'tab:1', checked: [], order: [3, 1], focus: 'list',
     } });
     expect(closes(ui)).toHaveLength(2);
     expect(ui.$('message').textContent).toBe('Search moved to another tab.');
@@ -1985,6 +1986,25 @@ describe('closing the tab that hosts search (0.5.2)', () => {
     expect(ids(ui)).toEqual(order.filter(id => id !== 12 && id !== order[next + 1]));
     expect(activeId(ui)).toBe(order[next + 2]);
     expect(contextCalls(ui)).toHaveLength(1);
+  });
+
+  it('carries the look it opened with to every page or window it moves to', async () => {
+    const closeResponse = msg => ({ ok: true, handedOff: true, closedIds: msg.tabIds, skipped: [], failedIds: [] });
+    const closeHost = async ui => {
+      ui.click(ui.rowX(ids(ui).indexOf(1)));
+      await settle();
+      return closes(ui)[0].state.scheme;
+    };
+    const opened = await ready({ dark: true, closeResponse });
+    expect(opened.document.documentElement.dataset.scheme).toBeUndefined();
+    expect(await closeHost(opened)).toBe('dark');
+    expect(await closeHost(await ready({ closeResponse }))).toBe('light');
+
+    // The next page is light; the search that moved there stays dark, and says so if it moves again.
+    const moved = await ready({ initial: { ...context(), restore: handedState({ query: '', scheme: 'dark' }) }, closeResponse,
+      handoff: () => ({ ok: true, closedIds: [], skipped: [], failedIds: [], context: context() }) });
+    expect(moved.document.documentElement.dataset.scheme).toBe('dark');
+    expect(await closeHost(moved)).toBe('dark');
   });
 
   it('keeps the remaining checks and row X focus in select mode', async () => {
