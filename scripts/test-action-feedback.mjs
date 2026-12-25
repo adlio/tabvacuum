@@ -39,6 +39,8 @@ try {
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
     const ext = worker.url().replace(/\/background\.js$/, '');
     api = body => worker.evaluate(`(async()=>{const api=browser; ${body}})()`);
+    // The worker target appears before its script has run and, on older Chrome, defined `browser`.
+    await until(() => worker.evaluate('typeof browser !== "undefined"'), 'extension worker started');
     const page = context.pages()[0];
     await page.goto(originUrl);
     focus = () => page.bringToFront();
@@ -132,8 +134,13 @@ try {
     nativeKeys(env, SEARCH_KEYS, 'Project roadmap');
     await until(() => pageEval('return !!document.querySelector("tabvacuum-search")'), 'native period opens search');
     check(true, `native period chord opens search ${inField ? 'from input' : 'from page'}`);
-    nativeKeys(env, ['Escape']);
-    await until(() => pageEval('return !document.querySelector("tabvacuum-search")'), 'search closed');
+    // The overlay exists a moment before it listens for keys, so press again if it is still there.
+    await until(async () => {
+      if (await pageEval('return !document.querySelector("tabvacuum-search")')) return true;
+      nativeKeys(env, ['Escape']);
+      await sleep(500);
+      return pageEval('return !document.querySelector("tabvacuum-search")');
+    }, 'search closed');
   }
 
   // Generic disposable URLs only; no user tabs/profile/history are touched.
@@ -241,10 +248,11 @@ try {
   await until(async () => !await isOpen(), 'fallback dismissed');
 
   // Real action after caller disappears. A batch of blank tabs makes completion
-  // asynchronous; the popup closes itself immediately after submitting the command.
+  // asynchronous; the popup closes itself just after submitting the command. Not in the
+  // same task: Chrome 127 can then drop the message, which no real click and dismissal can cause.
   await api('for(let i=0;i<20;i++) await api.tabs.create({url:"about:blank",active:false});');
   await open();
-  await popup('document.getElementById("btn-blank").click(); window.close();');
+  await popup('document.getElementById("btn-blank").click(); setTimeout(() => window.close(), 20);');
   await until(async () => (await api('return (await api.tabs.query({})).filter(t=>t.url==="about:blank").length')) === 0, 'dismissed popup background completion');
   check(!await isOpen(), 'dismissed popup stays closed while background finishes');
 

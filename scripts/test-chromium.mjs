@@ -106,6 +106,16 @@ try {
     if (text) await p.keyboard.type(text);
     await sleep(80);
   }
+  // For keys that can close the overlay. Playwright waits for the page to acknowledge a key,
+  // and when the overlay's frame is removed first that can never happen, though the key worked.
+  // Stop waiting then; what the key did is checked by the caller.
+  async function pressAway(p, key) {
+    const press = p.keyboard.press(key).then(() => true);
+    if (await Promise.race([press, sleep(3000)])) return;
+    press.catch(() => {});
+    console.log(`INFO ${key} was not acknowledged; the frame that took it is gone`);
+    await p.keyboard.up(key);
+  }
   const closed = p => until(async () => (await hosts(p)) === 0 && !overlayFrame(p), 'overlay removed');
   // Incognito tabs are outside Playwright's context; evaluate there over raw CDP.
   const cdp = await context.browser().newBrowserCDPSession();
@@ -413,10 +423,10 @@ try {
 
     await type(page, 'zzzzzzzz');
     check((await rows(frame)).length === 0, 'empty-result state');
-    await page.keyboard.press('Enter');
+    await pressAway(page, 'Enter');
     await sleep(200);
     check((await tab(ids.current)).active && await hosts(page) === 1, 'Enter without results does nothing');
-    await page.keyboard.press('Escape');
+    await pressAway(page, 'Escape');
     await closed(page);
     check(page.url() === `${base}/current` && (await tab(ids.current)).active, 'Escape keeps same page and tab');
     check(await page.evaluate(() => document.hasFocus() && document.activeElement?.id === 'page-input'), 'Escape restores page focus',
@@ -431,7 +441,7 @@ try {
     frame = await openOverlay(page);
     await type(page, 'release');
     check(await selected(frame) === TITLES['/remote'], 'other-window match selected');
-    await page.keyboard.press('Enter');
+    await pressAway(page, 'Enter');
     await until(async () => (await win(ids.remoteWindow)).focused && (await tab(ids.remote)).active, 'remote focus')
       .then(() => check(true, 'Enter focuses target tab and its window'), e => check(false, 'Enter focuses target tab and its window', e.message));
     await closed(page).then(() => check(true, 'overlay closes after activation'), e => check(false, 'overlay closes after activation', e.message));
@@ -454,7 +464,7 @@ try {
       return close.right <= footer.right && close.width > 0 && badge?.textContent === 'Other window' && getComputedStyle(badge).display !== 'none';
     }), 'narrow 320px: close hint and other-window context remain visible');
     await shot('narrow', 'Chromium actual extension palette at a 320 CSS px emulated tab viewport');
-    await narrow.keyboard.press('Escape');
+    await pressAway(narrow, 'Escape');
     await closed(narrow);
     await narrow.close();
 
@@ -465,7 +475,7 @@ try {
     const loudBox = await frameBox(loud, loudFrame);
     const loudStyle = await loudFrame.evaluate(() => getComputedStyle(document.querySelector('.title')).fontSize);
     check(loudBox.dx <= 2 && Math.round(loudBox.box.width) === 640 && loudStyle === '14px', 'page CSS does not reach dialog', { loudBox, loudStyle });
-    await loud.keyboard.press('Escape');
+    await pressAway(loud, 'Escape');
     await closed(loud);
 
     // An iframe the page adds itself gets nothing without a valid launch.
@@ -501,8 +511,8 @@ try {
     check(Boolean(cspMode), 'restrictive CSP page still gets working search', cspMode);
     if (cspMode === 'window') check(await hosts(locked) === 0, 'CSP fallback leaves no blank modal on page');
     console.log(`INFO CSP page search mode: ${cspMode}`);
-    if (cspMode === 'overlay') { await locked.keyboard.press('Escape'); await closed(locked); }
-    else if (cspMode === 'window') { await fallbackPage().keyboard.press('Escape'); await until(() => !fallbackPage(), 'CSP fallback closed'); }
+    if (cspMode === 'overlay') { await pressAway(locked, 'Escape'); await closed(locked); }
+    else if (cspMode === 'window') { await pressAway(fallbackPage(), 'Escape'); await until(() => !fallbackPage(), 'CSP fallback closed'); }
     await locked.close();
 
     // Browser-internal pages get the separate extension window.
@@ -523,7 +533,7 @@ try {
         }, url);
         check(/\?token=[A-Za-z0-9_-]{43}$/.test(url) && info.type === 'popup', `${internal}: separate popup search window`, info);
         check(await fb.evaluate(() => document.activeElement?.id) === 'query' && (await rows(fb)).length > 0, `${internal}: window search usable`);
-        await fb.keyboard.press('Escape');
+        await pressAway(fb, 'Escape');
         await until(() => !fallbackPage(), 'fallback closed');
         check((await tab(innerId)).active && (await win((await tab(innerId)).windowId)).focused, `${internal}: Escape returns to origin tab`);
       } catch (error) {
@@ -578,8 +588,8 @@ try {
     }, 'menu search', 8000).catch(() => {});
     console.log(`INFO toolbar menu search mode: ${menuMode} (popup opened with chrome.action.openPopup, not a pointer click)`);
     check(Boolean(menuMode), 'toolbar menu launches search', menuMode);
-    if (menuMode === 'overlay') { await page.keyboard.press('Escape'); await closed(page); }
-    else if (menuMode === 'window') { await fallbackPage().keyboard.press('Escape'); await until(() => !fallbackPage(), 'menu fallback closed'); }
+    if (menuMode === 'overlay') { await pressAway(page, 'Escape'); await closed(page); }
+    else if (menuMode === 'window') { await pressAway(fallbackPage(), 'Escape'); await until(() => !fallbackPage(), 'menu fallback closed'); }
     await video.stop();
 
     // Settings page only: current-window scope persists.
@@ -612,7 +622,7 @@ try {
     check(await frame.evaluate(() => document.getElementById('scroll').scrollTop > 0), 'many150: keyboard highlight scrolls list');
     await worker.evaluate(id => chrome.tabs.remove(id), bulk[0]);
     await until(async () => (await rows(frame)).length === 149, 'live refresh').then(() => check(true, 'results refresh when a tab closes'), e => check(false, 'results refresh when a tab closes', e.message));
-    await page.keyboard.press('Escape');
+    await pressAway(page, 'Escape');
     await closed(page);
     await worker.evaluate(ids => chrome.tabs.remove(ids), bulk.slice(1));
 
@@ -627,10 +637,10 @@ try {
     await worker.evaluate(id => chrome.tabs.remove(id), ids.previous);
     await until(async () => (await rows(frame)).length === 1, 'one tab').catch(() => {});
     check(JSON.stringify(await rows(frame)) === JSON.stringify([TITLES['/current']]), 'one tab: current listed', await rows(frame));
-    await page.keyboard.press('Enter');
+    await pressAway(page, 'Enter');
     await sleep(300);
     check((await tab(ids.current)).active, 'one tab: Enter keeps that tab');
-    if (await hosts(page)) { await page.keyboard.press('Escape'); await closed(page).catch(() => {}); }
+    if (await hosts(page)) { await pressAway(page, 'Escape'); await closed(page).catch(() => {}); }
 
     // Hostile title renders literally.
     const hostile = await context.newPage();
@@ -727,7 +737,7 @@ try {
     // (The normal context has its own options page open, at the same URL.)
     check(normalUrls.length > 0 && !normalUrls.some(u => u === privUrl || u === privTwo), 'normal: search excludes private tabs', normalUrls);
     await type(page, 'release');
-    await page.keyboard.press('Enter');
+    await pressAway(page, 'Enter');
     await until(async () => (await tab(ids.remote)).active && (await win(ids.remoteWindow)).focused, 'remote after reload', 5000)
       .then(() => check(true, 'normal after reload: Enter activates target'), e => check(false, 'normal after reload: Enter activates target', e.message));
     await closed(page).then(() => check(true, 'normal after reload: overlay closes after activation'), e => check(false, 'normal after reload: overlay closes after activation', e.message));
@@ -791,7 +801,7 @@ try {
     });
     check(simultaneous[0] === 1 && simultaneous[1] === 1, 'normal and private launch sessions coexist without overwriting', simultaneous);
     check((await urlsOf(concurrentNormal)).every(u => ![privUrl, privTwo].includes(u)), 'concurrent normal search still excludes private tabs');
-    await page.keyboard.press('Escape');
+    await pressAway(page, 'Escape');
     await closed(page);
     const privateStillLive = await privEval(async () => Object.keys((await chrome.storage.session.get('search.sessions.private'))['search.sessions.private'] || {}).length);
     check(privateStillLive === 1, 'normal dismissal does not revoke private fallback');
@@ -830,7 +840,7 @@ try {
     await page.goto(`${base}/current`);
     frame = await openOverlay(page);
     check((await rows(frame)).length > 0, 'after navigation cases: next shortcut opens overlay normally');
-    await page.keyboard.press('Escape');
+    await pressAway(page, 'Escape');
     await closed(page);
 
     // (3) Service worker stopped while the overlay is open (this test browser only).
@@ -851,7 +861,7 @@ try {
     check(Boolean(running) && stopped, 'service worker stopped while overlay open', { found: Boolean(running), status: status(), playwrightSawClose });
     await type(page, 'release');
     check(await selected(frame) === TITLES['/remote'], 'after worker stop: typing still filters in frame');
-    await page.keyboard.press('Enter');
+    await pressAway(page, 'Enter');
     const restarted = await until(() => status() === 'running', 'worker running again', 8000).then(() => true, () => false);
     check(restarted, 'Enter restarts the stopped service worker', { status: status() });
     // Playwright does not re-attach to a restarted extension worker, so later
@@ -899,7 +909,7 @@ try {
     const after = pageMade(embed, 'page-made-after') && await frameState(pageMade(embed, 'page-made-after'));
     check(after?.rows === 0 && after.state === 'error', 'page-made frame after a valid launch gets no tabs', after);
     check(await selected(realFrame(embed)) === TITLES['/remote'] && (await sessionCount()) === 1, 'real overlay unaffected by page-made frame');
-    await embed.keyboard.press('Escape');
+    await pressAway(embed, 'Escape');
     await closed(embed).catch(() => {});
 
     await embed.goto(`${base}/embed`);
@@ -912,7 +922,7 @@ try {
     const before = pageMade(embed, 'page-made-before') && await frameState(pageMade(embed, 'page-made-before'));
     check(before?.rows === 0 && before.state === 'error', 'page-made frame before a valid launch gets no tabs', before);
     check((await rows(realFrame(embed))).length > 0, 'real overlay still lists tabs beside page-made frame');
-    await embed.keyboard.press('Escape');
+    await pressAway(embed, 'Escape');
     await closed(embed).catch(() => {});
     await embed.close();
   }
