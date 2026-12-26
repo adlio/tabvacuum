@@ -6,15 +6,25 @@ import {
   buildBookmarkIndex, contentSkipReason, isSafeWebUrl, normalizeDefaultSources, normalizeQuery, normalizeSources, readContentResult,
   searchBookmarkIndex, selectHistory, sourceCounts,
 } from './search-sources-core.js';
-import { BOOKMARK_PERMISSION, CONTENT_ORIGINS, isExtensionPageUrl, mapLimit, withTimeout } from './utils.js';
+import { BOOKMARK_PERMISSION, CONTENT_ORIGINS, createSessionStore, isExtensionPageUrl, mapLimit, withTimeout } from './utils.js';
 
 const HINT_TIPS = new Set(['tabs', 'bookmarks', 'history', 'content']);
 const BOOKMARK_EVENTS = ['onCreated', 'onRemoved', 'onChanged', 'onMoved', 'onChildrenReordered', 'onImportEnded'];
 
-export function createSearchService(api, { contentTimeoutMs = CONTENT_TIMEOUT_MS, beforeOpen = async () => {}, beforeClose = async () => async () => null } = {}) {
+export function createSearchService(api, {
+  contentTimeoutMs = CONTENT_TIMEOUT_MS,
+  beforeOpen = async () => {},
+  beforeClose = async () => async () => null,
+  caches = globalThis.caches,
+} = {}) {
   const prefix = api.extension?.inIncognitoContext ? 'search.focus.private.' : 'search.focus.';
   const focusKey = id => `${prefix}${id}`;
-  const filterKey = incognito => (incognito ? 'search.filter.private' : 'search.filter.normal');
+  const filterStore = createSessionStore(api, {
+    namespace: 'search-filter',
+    normalKey: 'search.filter.normal',
+    privateKey: 'search.filter.private',
+    caches,
+  });
   const searchUrl = api.runtime.getURL('search.html');
 
   /** True for TabVacuum's own search page (overlay frame or fallback window). */
@@ -42,6 +52,7 @@ export function createSearchService(api, { contentTimeoutMs = CONTENT_TIMEOUT_MS
     api.tabs.onRemoved.addListener(tabId => {
       api.storage.session.remove(focusKey(tabId)).catch(() => {});
     });
+    filterStore.onPrivateSessionEnd(() => filterStore.clear(true).catch(() => {}));
     installBookmarkTracking();
   }
 
@@ -190,28 +201,26 @@ export function createSearchService(api, { contentTimeoutMs = CONTENT_TIMEOUT_MS
 
   /** Session-only pinned Search filter, isolated per privacy mode. */
   async function getPinnedFilter(incognito = false) {
-    const key = filterKey(Boolean(incognito));
     try {
-      const stored = await api.storage.session.get(key);
-      return readPinnedFilter(stored?.[key]);
+      return readPinnedFilter(await filterStore.read(Boolean(incognito)));
     } catch {
       return null;
     }
   }
 
   async function setPinnedFilter(filter, incognito = false) {
-    const key = filterKey(Boolean(incognito));
+    const isPrivate = Boolean(incognito);
     if (!filter || typeof filter !== 'object') {
-      await api.storage.session.remove(key).catch(() => {});
+      await filterStore.clear(isPrivate).catch(() => {});
       return null;
     }
     const query = normalizeQuery(filter.query ?? '');
     if (!query) {
-      await api.storage.session.remove(key).catch(() => {});
+      await filterStore.clear(isPrivate).catch(() => {});
       return null;
     }
     const value = { query, sources: normalizeSources(filter.sources) };
-    await api.storage.session.set({ [key]: value });
+    await filterStore.write(isPrivate, value);
     return value;
   }
 

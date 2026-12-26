@@ -11,12 +11,12 @@ import {
   DUPE_ALLOW_MS, DUPE_BURST_MS, DUPE_COMPLETE_GRACE_MS, DUPE_KEEP_MS, DUPE_NEW_TAB_CAP_MS, DUPE_STARTUP_QUIET_MS,
   addAskEntry, askOutcome, authorizeAskMessage, dupeAction, dupeContextKey, dupeKey, isAskPageUrl, isStillNew, judgeNewTab, newTabRecord, noteTabUrl, settleDeadline,
 } from './duplicate-core.js';
-import { serial } from './utils.js';
+import { createSessionStore, serial } from './utils.js';
 
 export const DUPE_NOTICE_KEY = 'preventDuplicatesNoticeShown'; // storage.local: the first-switch notice was shown
 export const FIRST_SWITCH_MESSAGE = 'Switched to the tab that was already open, and closed the new copy. '
   + 'To keep a second copy, use Reopen Closed Tab (Ctrl+Shift+T, or Cmd+Shift+T on a Mac). '
-  + 'Change this in Settings > Duplicate Detection.';
+  + 'Change this in Settings > Duplicate Tabs.';
 
 const SETTING_KEYS = ['preventDuplicates', 'preventDuplicatesMode', 'preventDuplicatesNever', 'ignoreFragments', 'ignoreQueryParams'];
 const SETTING_DEFAULTS = {
@@ -24,7 +24,6 @@ const SETTING_DEFAULTS = {
   ignoreFragments: false, ignoreQueryParams: false,
 };
 const spaceOf = incognito => (incognito === true ? 'private' : 'normal');
-const keyOf = space => `dupe.${space}`;
 // asking: tab id -> the Ask first prompt showing in that tab (not pruned by age; bounded by DUPE_ASK_MAX).
 const emptyStore = () => ({ tabs: {}, windows: {}, closed: [], allowed: [], quietUntil: 0, asking: {} });
 
@@ -49,10 +48,20 @@ function prune(store, now) {
   store.allowed = store.allowed.filter(a => now - a.at <= DUPE_ALLOW_MS);
 }
 
-export function createDuplicateService(api, { now = () => Date.now(), notify = async () => {}, schedule = (fn, ms) => setTimeout(fn, ms) } = {}) {
+export function createDuplicateService(api, {
+  now = () => Date.now(),
+  notify = async () => {},
+  schedule = (fn, ms) => setTimeout(fn, ms),
+  caches = globalThis.caches,
+} = {}) {
   const local = api.storage.local;
-  const session = api.storage.session;
-  const split = api.runtime.getManifest?.()?.incognito === 'split';
+  const sessionStore = createSessionStore(api, {
+    namespace: 'dupe',
+    normalKey: 'dupe.normal',
+    privateKey: 'dupe.private',
+    caches,
+  });
+  const split = sessionStore.split;
   const incognitoContext = api.extension?.inIncognitoContext === true;
   const owned = split ? [incognitoContext ? 'private' : 'normal'] : ['normal', 'private'];
   const queue = serial();
@@ -64,7 +73,7 @@ export function createDuplicateService(api, { now = () => Date.now(), notify = a
   async function load(space) {
     if (!stores.has(space)) {
       let raw;
-      try { raw = (await session.get(keyOf(space)))[keyOf(space)]; } catch { raw = undefined; }
+      try { raw = await sessionStore.read(space === 'private'); } catch { raw = undefined; }
       if (!stores.has(space)) stores.set(space, readStore(raw));
     }
     return stores.get(space);
@@ -73,7 +82,7 @@ export function createDuplicateService(api, { now = () => Date.now(), notify = a
     const store = stores.get(space);
     if (!store || !owned.includes(space)) return;
     prune(store, now());
-    try { await session.set({ [keyOf(space)]: store }); } catch { /* best effort: memory still holds it */ }
+    try { await sessionStore.write(space === 'private', store); } catch { /* best effort: memory still holds it */ }
   }
 
   // Runs fn(store) for a tab's context, on the shared queue, only while the feature is on.
@@ -372,6 +381,10 @@ export function createDuplicateService(api, { now = () => Date.now(), notify = a
     on(api.tabs.onActivated, onActivated);
     on(api.windows?.onCreated, onWindowCreated);
     on(api.runtime.onStartup, onStartup);
+    sessionStore.onPrivateSessionEnd(() => queue(async () => {
+      stores.delete('private');
+      await sessionStore.clear(true);
+    }));
     on(api.storage.onChanged, (changes, area) => {
       if (area === 'local' && SETTING_KEYS.some(k => k in changes)) settingsCache = undefined;
     });

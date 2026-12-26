@@ -8,8 +8,12 @@ const DOC = 'https://docs.example.com/d/1';
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const clone = v => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 
-function world({ enabled = true, split = false, incognitoContext = false, local = {} } = {}) {
-  const w = { now: 1_800_000_000_000, tabs: [], nextId: 1, calls: [], local: { preventDuplicates: enabled, ...local }, session: {} };
+function world({ enabled = true, split = false, incognitoContext = false, local = {}, caches } = {}) {
+  const w = {
+    now: 1_800_000_000_000, tabs: [], nextId: 1, calls: [],
+    local: { preventDuplicates: enabled, ...local }, session: {},
+    windows: [{ id: 1, incognito: false }],
+  };
   const listeners = {};
   const on = name => ({ addListener: fn => { (listeners[name] ??= []).push(fn); } });
   const emit = async (name, ...args) => { for (const fn of listeners[name] ?? []) await fn(...args); await settle(); };
@@ -24,7 +28,11 @@ function world({ enabled = true, split = false, incognitoContext = false, local 
     extension: { inIncognitoContext: incognitoContext },
     storage: {
       local: { get: async k => get(k), set: async v => { Object.assign(w.local, clone(v)); await emit('storage', Object.fromEntries(Object.keys(v).map(k => [k, {}])), 'local'); } },
-      session: { get: async k => ({ [k]: clone(w.session[k]) }), set: async v => { Object.assign(w.session, clone(v)); } },
+      session: {
+        get: async k => ({ [k]: clone(w.session[k]) }),
+        set: async v => { Object.assign(w.session, clone(v)); },
+        remove: async k => { delete w.session[k]; },
+      },
       onChanged: on('storage'),
     },
     tabs: {
@@ -57,7 +65,12 @@ function world({ enabled = true, split = false, incognitoContext = false, local 
         emit('removed', id, {});
       }),
     },
-    windows: { onCreated: on('windowCreated'), update: vi.fn(async (id, props) => { w.calls.push(['windows.update', id, props]); }) },
+    windows: {
+      onCreated: on('windowCreated'),
+      onRemoved: on('windowRemoved'),
+      getAll: vi.fn(async () => clone(w.windows)),
+      update: vi.fn(async (id, props) => { w.calls.push(['windows.update', id, props]); }),
+    },
   };
   w.notify = vi.fn(async () => {});
   // Timers run only when the test advances the clock with w.tick().
@@ -70,7 +83,7 @@ function world({ enabled = true, split = false, incognitoContext = false, local 
     await w.service.idle();
   };
   w.settle = () => w.tick(DUPE_SETTLE_MS + 20);
-  w.service = createDuplicateService(w.api, { now: () => w.now, notify: w.notify, schedule: w.schedule });
+  w.service = createDuplicateService(w.api, { now: () => w.now, notify: w.notify, schedule: w.schedule, caches });
   w.service.install();
   w.existing = (url, extra = {}) => { const t = { id: w.nextId++, windowId: 1, index: w.tabs.length, url, status: 'complete', active: false, incognito: false, ...extra }; w.tabs.push(t); return t; };
   // Firefox shape: about:blank at creation, then the page URL at commit.
@@ -455,12 +468,40 @@ describe('duplicate service: worker lifetime and contexts (D10, D11)', () => {
     expect(Object.keys(w.session)).toEqual(['dupe.private']);
   });
 
-  it('Firefox keeps normal and private records apart in one background', async () => {
+  it('Firefox keeps normal and private records apart in one background, and clears private data when the last private window closes', async () => {
     const w = world();
-    w.existing(DOC, { incognito: true });
+    w.windows.push({ id: 2, incognito: true });
+    w.existing(DOC, { windowId: 2, incognito: true });
     const normal = await w.open(DOC);
     expect(w.alive(normal.id)).toBe(true);
     expect(Object.keys(w.session).sort()).toEqual(['dupe.normal']);
+
+    // A duplicate inside the private window writes dupe.private.
+    await w.open(DOC, { extra: { windowId: 2, incognito: true } });
+    expect(Object.keys(w.session).sort()).toEqual(['dupe.normal', 'dupe.private']);
+
+    // Closing the last private window forgets private duplicate records while keeping normal ones.
+    w.windows = w.windows.filter(win => !win.incognito);
+    await w.emit('windowRemoved', 2);
+    await w.service.idle();
+    expect(Object.keys(w.session)).toEqual(['dupe.normal']);
+  });
+
+  it("Chrome's split private worker keeps private duplicate state in Cache storage, never in shared storage.session", async () => {
+    const entries = new Map();
+    const caches = {
+      open: async () => ({
+        match: async key => entries.get(key)?.clone(),
+        put: async (key, value) => { entries.set(key, value); },
+        delete: async key => { entries.delete(key); },
+      }),
+    };
+    const w = world({ split: true, incognitoContext: true, caches });
+    w.existing(DOC, { incognito: true });
+    await w.open(DOC, { extra: { incognito: true } });
+    expect(w.session).toEqual({});
+    expect(entries.size).toBe(1);
+    expect(FIRST_SWITCH_MESSAGE).toContain('Settings > Duplicate Tabs');
   });
 });
 

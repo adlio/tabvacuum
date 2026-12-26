@@ -30,7 +30,7 @@
     "package:chrome": "web-ext build --source-dir dist/chrome/ --artifacts-dir artifacts/ --overwrite-dest --filename tabvacuum-chrome.zip",
     "start": "npm run build && web-ext run --source-dir dist/firefox/",
     "start:chrome": "npm run build && web-ext run --source-dir dist/chrome/ --target chromium",
-    "lint:js": "eslint src/ test/ scripts/build.js vitest.config.js",
+    "lint:js": "eslint src/ test/ scripts/build.js scripts/release-rules.mjs scripts/release-check.mjs scripts/new-permissions.mjs vitest.config.js",
     "lint:ext": "npm run build && web-ext lint --source-dir dist/firefox/",
     "lint": "npm run lint:js && npm run lint:ext"
   },
