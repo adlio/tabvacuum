@@ -33,6 +33,8 @@ and the auto-generated GitHub release notes for each tag.
   with more than 1,000 newer history entries under its address ([#36]).
 - **Search** keeps its keyboard hints on screen in very small windows, where the
   source buttons used to push them off the bottom ([#35]).
+- **Search** keeps its light or dark look when you close the tab it is open over.
+  It used to switch to the look of the next page or window ([#41]).
 
 ## [0.11.2] - 2026-12-23
 
@@ -367,6 +369,7 @@ and the auto-generated GitHub release notes for each tag.
 [0.3.1]: https://github.com/adlio/tabvacuum/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/adlio/tabvacuum/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/adlio/tabvacuum/releases/tag/v0.2.0
+[#41]: https://github.com/adlio/tabvacuum/pull/41
 [#39]: https://github.com/adlio/tabvacuum/pull/39
 [#37]: https://github.com/adlio/tabvacuum/pull/37
 [#36]: https://github.com/adlio/tabvacuum/pull/36

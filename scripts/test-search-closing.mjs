@@ -13,6 +13,7 @@
 //   createWindow(key, urls), addTab(windowKey, url, { pinned }), exists(url),
 //   windowAlive(key), focus(url), activeUrl(), startRemovals(), removed() (URLs, in order),
 //   multiSelected(), tabCount(), scheme('light' | 'dark' | null), shot(name, what),
+//   emulatesScheme       scheme() overrides only the page showing the search UI, not the browser
 //   layouts [{ name, shot?, enter(), exit() }], record(file), cleanup(urls, windowKeys)
 //   searchUIs()          every search UI in the browser -> [{ kind, url, window }]: url is the
 //                        host tab (overlay) or null (window); window is the createWindow key
@@ -242,7 +243,7 @@ export async function runTabCycle(a, label) {
 export async function runSearchClosing(a) {
   const { base } = a;
   const tokens = { main: newToken(), cross: newToken(), guarded: newToken(), jx: newToken('amazon'), rowx: newToken('amazon'),
-    ha: newToken('ha'), hc: newToken('hc'), hd: newToken('hd'), he: newToken('he') };
+    ha: newToken('ha'), hc: newToken('hc'), hd: newToken('hd'), he: newToken('he'), hf: newToken('hf') };
   const disposable = slug => `${base}/disposable/${slug}`;
   const keep = slug => `${base}/keep/${slug}`;
   const series = (token, n) => Array.from({ length: n }, (_, i) => disposable(`${token}-n${i + 1}`));
@@ -261,9 +262,10 @@ export async function runSearchClosing(a) {
     first: disposable(`${t.guarded}-yellow`), second: disposable(`${t.guarded}-zulu`), keep: keep('protected-window') };
   // Host continuation: the search host tab first, then the other matches, per scenario.
   const hosted = (token, n) => ({ host: disposable(`${token}-host`), rest: series(token, n) });
-  f.host = { keep: keep('host-window'), a: hosted(t.ha, 3), c: hosted(t.hc, 3), d: hosted(t.hd, 4), e: hosted(t.he, 5) };
+  f.host = { keep: keep('host-window'), a: hosted(t.ha, 3), c: hosted(t.hc, 3), d: hosted(t.hd, 4), e: hosted(t.he, 5),
+    f: { host: disposable(`${t.hf}-dark`), rest: series(t.hf, 2) } };
   const created = [...Object.values(f.main), ...f.keeps, ...f.jx, ...f.rowx, ...Object.values(f.cross), ...Object.values(f.guarded),
-    f.host.keep, ...['a', 'c', 'd', 'e'].flatMap(k => [f.host[k].host, ...f.host[k].rest])];
+    f.host.keep, ...['a', 'c', 'd', 'e', 'f'].flatMap(k => [f.host[k].host, ...f.host[k].rest])];
   const ctx = {
     a, t, f, ...tools(a),
     name: url => url?.startsWith('data:') ? 'protected origin' : url?.slice(base.length),
@@ -689,7 +691,7 @@ async function hostContinuation(ctx) {
       `${label}: closing the host moves search to the standalone window`, { ui, count, removed: (await a.removed()).map(name) });
     if (!ui.kind) throw new Error('search ended with its host');
     const s = await state();
-    check(moved && ok(s), `${label}`, { removed: (await a.removed()).map(name), ...brief(s), ...detail });
+    check(moved && ok(s), `${label}`, { removed: (await a.removed()).map(name), ...brief(s), background: s.background, ...detail });
     return s;
   }
   // A scenario whose search ended is reported once; the next scenario starts fresh.
@@ -779,6 +781,19 @@ async function hostContinuation(ctx) {
     check(same(urlsOf(s), [o[1], o[2], o[4], o[5]]) && s.highlight === 2 && s.rows[2]?.active && s.focus === 'results' && inMode(s, 'tabs') &&
       s.query === t.he && (await a.uiCount()).windows === 1, 'host tab-x-j-j-x (e): remaining rows, highlight on the next row, list focus', brief(s));
     await finish('host tab-x-j-j-x (e)');
+  });
+
+  // (f) A dark page in a light browser: search takes the page's look and keeps it.
+  await scenario('dark host (f)', async () => {
+    if (!a.emulatesScheme) await a.scheme('light');
+    const o = await start('dark host (f)', t.hf, h.f);
+    if (a.emulatesScheme) await a.scheme('dark');
+    await sleep(300);
+    const s = await press(['Tab']);
+    check(s.background === BACKGROUND.dark, 'dark host (f): search opens dark over a dark page', s.background);
+    await a.keys(['x']);
+    await continued('dark host (f): search stays dark after its host closes', o[0], s => s.background === BACKGROUND.dark);
+    await finish('dark host (f)');
   });
 
   check(await a.exists(h.keep) && await a.windowAlive('host'), 'host close: the keepalive tab and its window stay open');

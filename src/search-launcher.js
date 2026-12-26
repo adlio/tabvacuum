@@ -22,6 +22,7 @@ export const HANDOFF_RESULT_MS = 30_000;
 const MAX_STATE_TEXT = 8192;
 const MODES = new Set(['search', 'tabs', 'select']);
 const FOCUS = new Set(['query', 'list', 'row-close', 'close-tabs']);
+const SCHEMES = new Set(['light', 'dark']);
 const MAX_ORDER = 10_000;
 const SIZE = { width: 640, height: 460, margin: 48 };
 
@@ -55,6 +56,8 @@ export function handoffState(raw, closing) {
     // the header Close button exists only in select mode.
     focus: (focus === 'query' && mode !== 'search') || (focus === 'close-tabs' && mode !== 'select') ? 'list' : focus,
     focusTabId: Number.isSafeInteger(state.focusTabId) ? state.focusTabId : undefined,
+    // The look it opened with; the new page or window may have another.
+    scheme: SCHEMES.has(state.scheme) ? state.scheme : undefined,
     closing: [...closing],
   };
 }

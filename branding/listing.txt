@@ -59,7 +59,7 @@ Support link (both stores)
 https://github.com/adlio/tabvacuum/issues
 
 Release notes (0.12.0)
-Undo last close reopens the tabs ATV just closed, whether they were duplicates, blank, stale or closed from Search, and puts them back where they were. Choose it in the toolbar menu, the right-click menu or the notification, or give it a shortcut. It works until you close the browser. Search now opens every history result it lists, including pages with encoded characters such as %20 in their address, and keeps its keyboard hints visible in very small windows. Firefox 128 is now the oldest supported version. No new permissions.
+Undo last close reopens the tabs ATV just closed, whether they were duplicates, blank, stale or closed from Search, and puts them back where they were. Choose it in the toolbar menu, the right-click menu or the notification, or give it a shortcut. It works until you close the browser. Search now opens every history result it lists, including pages with encoded characters such as %20 in their address, keeps its light or dark look when you close the tab it is open over, and keeps its keyboard hints visible in very small windows. Firefox 128 is now the oldest supported version. No new permissions.
 
 Release notes (0.11.2)
 Merge all windows now keeps tab group names and colors, and Search matches group names. In Chrome, first allow tab group access under Settings > Tab Search > Tab groups; Firefox includes it. Most visited and Frequent & recent sorting now count visits to each tab's exact address, so a page you visit often no longer drops to the end. New permission: tab groups (optional in Chrome).
