@@ -1,6 +1,6 @@
 {
   "name": "tabvacuum",
-  "version": "0.11.2",
+  "version": "0.12.0",
   "private": true,
   "type": "module",
   "description": "Find tabs fast, sort them your way, and clear duplicates, stale tabs and blank pages. Built for keyboard control.",

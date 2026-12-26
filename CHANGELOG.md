@@ -10,27 +10,31 @@ and the auto-generated GitHub release notes for each tag.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-25
+
 ### Added
 - **Undo last close** reopens the tabs ATV just closed, whether they were
   duplicates, blank, stale or closed from Search. They return to the same place,
   pinned or in their tab group as before. It's in the toolbar menu, the right-click
   menu and the notification, and you can assign it a shortcut. Repeat it to step
-  back through earlier closes until the browser closes. No new permission is needed.
+  back through earlier closes until the browser closes. No new permission is needed
+  ([#37]).
 
 ### Changed
 - Firefox 128 is now the oldest supported version. Firefox 115 to 127 were listed
-  as supported but refused to install the extension, except Firefox 115.31 and later.
+  as supported but refused to install the extension, except Firefox 115.31 and later
+  ([#39]).
 - The extension no longer bundles the `webextension-polyfill` library. Every
-  supported browser already provides what it was used for.
+  supported browser already provides what it was used for ([#34]).
 
 ### Fixed
 - **Search** opens every history result it lists. Firefox refused pages whose
   address has encoded characters such as `%20`, and both browsers refused a page
-  with more than 1,000 newer history entries under its address.
+  with more than 1,000 newer history entries under its address ([#36]).
 - **Search** keeps its keyboard hints on screen in very small windows, where the
-  source buttons used to push them off the bottom.
+  source buttons used to push them off the bottom ([#35]).
 - **Search** keeps its light or dark look when you close the tab it is open over.
-  It used to switch to the look of the next page or window.
+  It used to switch to the look of the next page or window ([#41]).
 
 ## [0.11.2] - 2026-12-23
 
@@ -344,7 +348,8 @@ and the auto-generated GitHub release notes for each tag.
   sort-tabs actions; frecency sort; ES-module background script; and the
   packaging scripts for Firefox and Chrome builds.
 
-[Unreleased]: https://github.com/adlio/tabvacuum/compare/v0.11.2...HEAD
+[Unreleased]: https://github.com/adlio/tabvacuum/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/adlio/tabvacuum/compare/v0.11.2...v0.12.0
 [0.11.2]: https://github.com/adlio/tabvacuum/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/adlio/tabvacuum/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/adlio/tabvacuum/compare/v0.10.1...v0.11.0
@@ -364,6 +369,12 @@ and the auto-generated GitHub release notes for each tag.
 [0.3.1]: https://github.com/adlio/tabvacuum/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/adlio/tabvacuum/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/adlio/tabvacuum/releases/tag/v0.2.0
+[#41]: https://github.com/adlio/tabvacuum/pull/41
+[#39]: https://github.com/adlio/tabvacuum/pull/39
+[#37]: https://github.com/adlio/tabvacuum/pull/37
+[#36]: https://github.com/adlio/tabvacuum/pull/36
+[#35]: https://github.com/adlio/tabvacuum/pull/35
+[#34]: https://github.com/adlio/tabvacuum/pull/34
 [#31]: https://github.com/adlio/tabvacuum/pull/31
 [#29]: https://github.com/adlio/tabvacuum/pull/29
 [#28]: https://github.com/adlio/tabvacuum/pull/28
