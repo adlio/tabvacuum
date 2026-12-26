@@ -71,12 +71,15 @@ export function createUndoService(api, {
     return groups;
   }
 
+  const lacksGroupAccess = () => !api.tabGroups &&
+    Boolean(api.runtime.getManifest?.()?.optional_permissions?.includes('tabGroups'));
+
   /**
    * Call before closing tabs, with every tab that might close. Returns
    * commit(closedIds), to call once they have closed; it resolves to
    * { id, count } when they can be undone. Neither step can fail a close.
    */
-  async function begin(tabIds, isPrivate) {
+  async function begin(tabIds, isPrivate, { source } = {}) {
     let before = [];
     let groups = {};
     try {
@@ -88,7 +91,7 @@ export function createUndoService(api, {
       try {
         const ids = new Set(closedIds);
         const closed = before.filter(tab => ids.has(tab.id));
-        const batch = closed.length ? buildBatch({ id: newId(), closed, groups, firefox }) : null;
+        const batch = closed.length ? buildBatch({ id: newId(), closed, groups, source, firefox }) : null;
         if (!batch) return null;
         return await queue(async () => {
           const batches = addBatch(await load(isPrivate), batch);
@@ -101,14 +104,15 @@ export function createUndoService(api, {
     };
   }
 
-  /** What undo would bring back now: { id, count }, or null. */
+  /** What undo would bring back now: { id, count, source? }, or null. */
   async function peek(isPrivate) {
     const batch = (await load(isPrivate)).at(-1);
-    return batch ? { id: batch.id, count: batch.tabs.length } : null;
+    if (!batch) return null;
+    return { id: batch.id, count: batch.tabs.length, ...(batch.source ? { source: batch.source } : {}) };
   }
 
   async function regroup(batch, created) {
-    if (typeof api.tabs.group !== 'function') return;
+    if (typeof api.tabs.group !== 'function') return false;
     const byGroup = new Map();
     for (const { tab, id } of created) {
       if (tab.groupId === undefined) continue;
@@ -116,8 +120,9 @@ export function createUndoService(api, {
       if (!byGroup.has(key)) byGroup.set(key, { groupId: tab.groupId, windowId: tab.windowId, tabIds: [] });
       byGroup.get(key).tabIds.push(id);
     }
-    if (!byGroup.size) return;
+    if (!byGroup.size) return false;
     const live = await api.tabs.query({});
+    let rebuiltWithoutMeta = false;
     for (const { groupId, windowId, tabIds } of byGroup.values()) {
       try {
         if (live.some(tab => tab.groupId === groupId && tab.windowId === windowId)) {
@@ -127,8 +132,10 @@ export function createUndoService(api, {
         const newId = await api.tabs.group({ tabIds, createProperties: { windowId } });
         const meta = batch.groups?.[groupId];
         if (meta && typeof api.tabGroups?.update === 'function') await api.tabGroups.update(newId, meta);
+        else rebuiltWithoutMeta = true;
       } catch { /* the reopened tabs stay, ungrouped */ }
     }
+    return rebuiltWithoutMeta;
   }
 
   /**
@@ -162,8 +169,8 @@ export function createUndoService(api, {
           failed++;
         }
       }
-      await regroup(batch, created).catch(() => {});
-      return { message: reopenMessage(created.length, failed) };
+      const rebuiltWithoutMeta = await regroup(batch, created).catch(() => false);
+      return { message: reopenMessage(created.length, failed, { groupAccessHint: rebuiltWithoutMeta && lacksGroupAccess() }) };
     });
   }
 

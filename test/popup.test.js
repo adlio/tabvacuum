@@ -1180,6 +1180,7 @@ describe('Undo last close (R16)', () => {
     const ui = setup(offer({ id: 'batch-1', count: 7 }), windows);
     await settle();
     expect(ui.$('undo-row').hidden).toBe(false);
+    expect(ui.$('undo-label').textContent).toBe('Undo last close');
     expect(ui.$('undo-count').textContent).toBe('7');
     expect(ui.$('undo-count').getAttribute('aria-label')).toBe('7 closed tabs');
     ui.press(ui.$('btn-undo'));
@@ -1187,5 +1188,18 @@ describe('Undo last close (R16)', () => {
     expect(ui.status()).toMatchObject({ tone: 'busy', title: 'Reopening tabs...' });
     await settle();
     expect(ui.window.close).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['duplicates', 'Undo closing duplicates'],
+    ['blanks', 'Undo closing blank tabs'],
+    ['stale', 'Undo closing stale tabs'],
+    ['search', 'Undo closing from Search'],
+  ])('names the %s close source on the Undo row', async (source, expectedLabel) => {
+    const ui = setup(offer({ id: 'batch-2', count: 3, source }), windows);
+    await settle();
+    expect(ui.$('undo-row').hidden).toBe(false);
+    expect(ui.$('undo-label').textContent).toBe(expectedLabel);
+    expect(ui.$('undo-count').textContent).toBe('3');
   });
 });

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
-  MAX_BATCHES, MAX_STORE_CHARS, MAX_URL_CHARS, addBatch, buildBatch, canReopen, createProperties, planReopen, reopenMessage,
+  MAX_BATCHES, MAX_STORE_CHARS, MAX_URL_CHARS, addBatch, buildBatch, canReopen, createProperties, planReopen, reopenMessage, undoLabel,
 } from '../src/undo-core.js';
 import { createUndoService, NOTHING_TO_UNDO } from '../src/undo-service.js';
 
@@ -60,11 +60,25 @@ describe('undo rules', () => {
     expect(createProperties({ ...tab, url: 'about:blank' }, { firefox: true }).discarded).toBeUndefined();
   });
 
-  it('says what came back and what did not', () => {
+  it('says what came back and what did not, with optional group-access hint', () => {
     expect(reopenMessage(1, 0)).toBe('Reopened 1 tab');
     expect(reopenMessage(3, 1)).toBe("Reopened 3 tabs. 1 tab could not be reopened. Try your browser's Reopen Closed Tab command.");
     expect(reopenMessage(0, 2)).toMatch(/^Could not reopen 2 tabs\./);
     expect(reopenMessage(0, 0)).toBe('Those tabs are already open');
+    expect(reopenMessage(2, 0, { groupAccessHint: true })).toMatch(/^Reopened 2 tabs\. Tab group names and colors were not kept\./);
+    expect(reopenMessage(2, 1, { groupAccessHint: true })).toMatch(/Reopen Closed Tab command\. Tab group names and colors were not kept\./);
+    expect(reopenMessage(0, 2, { groupAccessHint: true })).not.toMatch(/Tab group names/);
+  });
+
+  it('labels each close source and falls back to generic wording', () => {
+    expect(undoLabel('duplicates')).toBe('Undo closing duplicates');
+    expect(undoLabel('blanks')).toBe('Undo closing blank tabs');
+    expect(undoLabel('stale')).toBe('Undo closing stale tabs');
+    expect(undoLabel('search')).toBe('Undo closing from Search');
+    expect(undoLabel(undefined)).toBe('Undo last close');
+    expect(undoLabel('unknown')).toBe('Undo last close');
+    expect(buildBatch({ id: 'b', closed: [web(1)], source: 'duplicates' }).source).toBe('duplicates');
+    expect(buildBatch({ id: 'b', closed: [web(1)], source: 'bogus' })).not.toHaveProperty('source');
   });
 });
 
@@ -146,6 +160,41 @@ describe('undo service', () => {
     await service.undo({ isPrivate: false });
     expect(api.tabs.group).toHaveBeenLastCalledWith({ tabIds: [101, 102], createProperties: { windowId: 1 } });
     expect(api.tabGroups.update).toHaveBeenCalledWith(77, { title: 'Work', color: 'green', collapsed: true });
+  });
+
+  it('hints how to keep group names only when rebuilding a closed group without optional tabGroups access', async () => {
+    delete api.tabGroups;
+    api.runtime.getManifest = () => ({ optional_permissions: ['bookmarks', 'tabGroups'] });
+    const service = createUndoService(api);
+
+    // Rejoining an existing group keeps its live metadata: no hint.
+    tabs = [web(1, { groupId: 5 }), web(2, { groupId: 5 }), web(3)];
+    await close(service, [2]);
+    expect((await service.undo({ isPrivate: false })).message).toBe('Reopened 1 tab');
+
+    // Rebuilding a closed group without optional tabGroups access shows the hint.
+    tabs = [web(1, { groupId: 5 }), web(2, { groupId: 5 }), web(3)];
+    await close(service, [1, 2]);
+    expect((await service.undo({ isPrivate: false })).message).toMatch(/^Reopened 2 tabs\. .*allow tab group access in Settings/);
+
+    // Ungrouped tabs show no hint.
+    tabs = [web(1), web(2)];
+    await close(service, [2]);
+    expect((await service.undo({ isPrivate: false })).message).toBe('Reopened 1 tab');
+
+    // A browser where tabGroups is not an optional permission shows no hint.
+    api.runtime.getManifest = () => ({ optional_permissions: ['bookmarks'] });
+    tabs = [web(1, { groupId: 5 }), web(2, { groupId: 5 }), web(3)];
+    await close(service, [1, 2]);
+    expect((await service.undo({ isPrivate: false })).message).toBe('Reopened 2 tabs');
+  });
+
+  it('preserves batch source in peek when provided', async () => {
+    const service = createUndoService(api);
+    const commit = await service.begin([1], false, { source: 'search' });
+    tabs = tabs.filter(t => t.id !== 1);
+    const batch = await commit([1]);
+    expect(await service.peek(false)).toEqual({ id: batch.id, count: 1, source: 'search' });
   });
 
   it('works without tab groups, and reports a tab the browser refuses', async () => {
