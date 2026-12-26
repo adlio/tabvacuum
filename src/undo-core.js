@@ -1,10 +1,22 @@
 // undo-core.js — Pure rules for undoing a close (R16). No browser calls.
-import { isWebUrl } from './utils.js';
+import { GROUP_ACCESS_HINT, isWebUrl } from './utils.js';
 
 export const MAX_BATCHES = 25;
 // Bounds on what is kept, in characters. storage.session holds 10 MB in Chrome.
 export const MAX_URL_CHARS = 64 * 1024;
 export const MAX_STORE_CHARS = 2 * 1024 * 1024;
+export const UNDO_SOURCES = new Set(['duplicates', 'blanks', 'stale', 'search']);
+
+const UNDO_LABELS = {
+  duplicates: 'Undo closing duplicates',
+  blanks: 'Undo closing blank tabs',
+  stale: 'Undo closing stale tabs',
+  search: 'Undo closing from Search',
+};
+
+export function undoLabel(source) {
+  return UNDO_LABELS[source] ?? 'Undo last close';
+}
 
 // Firefox pages that tabs.create opens only by leaving the URL out.
 const FIREFOX_NEW_TAB = /^about:(newtab|home|privatebrowsing)\b/i;
@@ -30,12 +42,13 @@ export function canReopen(tab, { firefox = false } = {}) {
  * `closed` holds the tabs as they were before the first of them closed, so
  * every index is an original position.
  */
-export function buildBatch({ id, closed, groups = {}, firefox = false }) {
+export function buildBatch({ id, closed, groups = {}, source, firefox = false }) {
   const kept = closed.filter(tab => canReopen(tab, { firefox }));
   if (!kept.length) return null;
   const groupIds = new Set(kept.map(tab => tab.groupId).filter(groupId => Number.isInteger(groupId) && groupId >= 0));
   return {
     id,
+    ...(UNDO_SOURCES.has(source) ? { source } : {}),
     lost: closed.length - kept.length,
     groups: Object.fromEntries([...groupIds].filter(groupId => groups[groupId]).map(groupId => [groupId, groups[groupId]])),
     tabs: kept.map(tab => ({
@@ -79,9 +92,12 @@ export function createProperties(tab, { firefox = false } = {}) {
   return properties;
 }
 
-export function reopenMessage(reopened, failed) {
+export function reopenMessage(reopened, failed, { groupAccessHint = false } = {}) {
   if (!reopened && !failed) return 'Those tabs are already open';
   const rest = "Try your browser's Reopen Closed Tab command.";
-  if (!reopened) return `Could not reopen ${tabs(failed)}. ${rest}`;
-  return failed ? `Reopened ${tabs(reopened)}. ${tabs(failed)} could not be reopened. ${rest}` : `Reopened ${tabs(reopened)}`;
+  let message;
+  if (!reopened) message = `Could not reopen ${tabs(failed)}. ${rest}`;
+  else message = failed ? `Reopened ${tabs(reopened)}. ${tabs(failed)} could not be reopened. ${rest}` : `Reopened ${tabs(reopened)}`;
+  if (!groupAccessHint || !reopened) return message;
+  return `${message.replace(/\.$/, '')}. ${GROUP_ACCESS_HINT}`;
 }

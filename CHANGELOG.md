@@ -10,6 +10,20 @@ and the auto-generated GitHub release notes for each tag.
 
 ## [Unreleased]
 
+### Changed
+- **Undo** in the toolbar menu now names what will be reopened (duplicates,
+  blank tabs, stale tabs, or tabs closed from Search).
+- **One-off sorts** from the toolbar menu or right-click menu no longer
+  overwrite your **Default sort order** in Settings.
+
+### Fixed
+- **Most visited** and **Frequent & recent** sorting now use a fast exact-URL
+  history search first and fall back to `history.getVisits()` only when needed,
+  avoiding per-URL timeouts on heavily visited pages.
+- **Undo** on Chrome now notes when rebuilt tab groups could not keep their
+  names and colors because optional tab group access is not enabled, matching
+  **Merge windows** and updated copy in Settings.
+
 ## [0.12.0] - 2026-12-25
 
 ### Added

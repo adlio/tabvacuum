@@ -228,11 +228,16 @@ async function undoGroup() {
   const full = await whole();
   await B.send({ command: 'closeDuplicates' });
   const gone = await whole();
-  await B.send({ command: 'undoClose' });
+  const undone = await B.send({ command: 'undoClose' });
   let again;
   await until(async () => JSON.stringify((again = await whole()).tabs) === JSON.stringify(full.tabs), 'tabs reopened').catch(() => {});
   check(gone.tabs.length === 2 && JSON.stringify(again.tabs) === JSON.stringify(full.tabs), 'undo restores pinned tabs and a group that closed completely', { full, gone, again });
-  if (await B.hasTabGroups()) check(JSON.stringify(again.group).includes('["Gone","cyan"]'), 'the rebuilt group keeps its name and color', again.group);
+  if (await B.hasTabGroups()) {
+    check(JSON.stringify(again.group).includes('["Gone","cyan"]'), 'the rebuilt group keeps its name and color', again.group);
+    check(!/allow tab group access/.test(undone.message), 'undo with access reports a plain result', undone);
+  } else if (BROWSER === 'chromium') {
+    check(/allow tab group access in Settings/.test(undone.message), 'undo without access says how to keep group names', undone);
+  }
   await B.send({ command: 'saveSettings', settings: { skipPinned: true } });
 }
 

@@ -1,5 +1,6 @@
 // TabVacuum popup UI
 import { renderShortcuts } from './shortcuts.js';
+import { undoLabel } from './undo-core.js';
 import {
   NO_REPLY, createLatest, createStaleController, describeMain, describeManual, domainOf,
   formatViewedAgo, setGate, setText, tabCount,
@@ -211,6 +212,7 @@ export function startPopup({ document, window, browser, locale }) {
     setCountBadge(countEls.blanks, reply?.blanks, 'blank tab');
     undoId = reply?.undo?.id;
     $('undo-row').hidden = !undoId;
+    setText($('undo-label'), undoLabel(reply?.undo?.source));
     setCountBadge($('undo-count'), reply?.undo?.count, 'closed tab');
   }
 

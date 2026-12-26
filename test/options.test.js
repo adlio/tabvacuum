@@ -481,6 +481,7 @@ describe('settings: stale tabs', () => {
     const list = [
       { name: 'search-tabs', description: 'Search tabs', shortcut: 'Command+Shift+Period' },
       { name: 'close-duplicates', description: 'Close duplicate tabs', shortcut: 'Alt+Shift+D' },
+      { name: 'sort-tabs', description: 'Sort tabs', shortcut: 'Alt+Shift+S' },
       { name: 'close-stale', description: 'Review stale tabs', shortcut: '' },
     ];
     const commands = {
@@ -500,6 +501,8 @@ describe('settings: stale tabs', () => {
 
     expect(ui.$('sc-chrome-bar').hidden).toBe(true);
     expect(ui.$('sidebar-search-sc').textContent).toBe('⌘⇧.');
+    expect(ui.$('sc-list').textContent).toContain('Sort the current window by your default order, or open the sort menu');
+    expect(html).toContain('keep group names and colors when merging windows or undoing closes');
 
     // Click Change on the inline close-duplicates row and record Option+Shift+K (macOS composed char).
     const dupeSlot = ui.document.querySelectorAll('[data-sc-inline]').find(el => el.dataset.scInline === 'close-duplicates');

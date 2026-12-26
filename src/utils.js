@@ -7,6 +7,7 @@ export const CONTENT_ORIGINS = Object.freeze(['http://*/*', 'https://*/*']);
 export const BOOKMARK_PERMISSION = Object.freeze({ permissions: ['bookmarks'] });
 
 export const TAB_GROUP_PERMISSION = Object.freeze({ permissions: ['tabGroups'] });
+export const GROUP_ACCESS_HINT = 'Tab group names and colors were not kept. To keep them next time, allow tab group access in Settings > Tab Search.';
 
 export const errorText = err => String(err?.message ?? err ?? 'Unknown error');
 

@@ -6,7 +6,7 @@ import { errorText } from './utils.js';
 const COMMAND_DETAILS = {
   'search-tabs': 'Open the centered search palette from any page',
   'close-duplicates': 'Close extra duplicate tabs across windows',
-  'sort-tabs': 'Sort the current window by your last sort criteria',
+  'sort-tabs': 'Sort the current window by your default order, or open the sort menu',
   'merge-windows': 'Pull tabs from every window into the active one',
   'toggle-vertical-tabs': 'Flip between horizontal tabs and the vertical sidebar',
   'close-stale': 'Open the Stale Tabs review panel',

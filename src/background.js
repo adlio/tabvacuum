@@ -3,7 +3,7 @@ import './polyfill.js';
 import {
   findDuplicates, planMerge, planSort, findBlankTabs, computeFrecency, validateGeneralSettings,
 } from './core.js';
-import { DAY_MS, errorText, isWebUrl, mapLimit, withTimeout } from './utils.js';
+import { DAY_MS, GROUP_ACCESS_HINT, errorText, isWebUrl, mapLimit, withTimeout } from './utils.js';
 
 import { createSearchService } from './search-service.js';
 import { normalizeDefaultSources } from './search-sources-core.js';
@@ -29,7 +29,7 @@ undo.install();
 
 const search = createSearchService(browser, {
   beforeOpen: (url, incognito) => dupes.allow(url, incognito),
-  beforeClose: undo.begin,
+  beforeClose: (tabIds, isPrivate) => undo.begin(tabIds, isPrivate, { source: 'search' }),
 });
 search.installFocusTracking();
 const launcher = createSearchLauncher(browser, search);
@@ -121,10 +121,11 @@ async function undoFromNotification(notificationId) {
 if (isFirefox) browser.notifications.onClicked?.addListener?.(undoFromNotification);
 else browser.notifications.onButtonClicked?.addListener?.(undoFromNotification);
 
-const stale = createStaleService(browser, { notify, beforeClose: undo.begin });
+const stale = createStaleService(browser, {
+  notify,
+  beforeClose: (tabIds, isPrivate) => undo.begin(tabIds, isPrivate, { source: 'stale' }),
+});
 stale.install();
-
-const GROUP_ACCESS_HINT = 'Tab group names and colors were not kept. To keep them next time, allow tab group access in Settings > Tab Search.';
 
 // Chrome asks for tab group access separately (optional permission); Firefox
 // includes it. Without it the tabGroups API is absent.
@@ -208,7 +209,7 @@ async function currentIncognito(tab) {
   }
 }
 
-async function closeMatchingTabs(findFn, tab) {
+async function closeMatchingTabs(findFn, tab, source) {
   const [settings, incognito, allTabs] = await Promise.all([
     getSettings(),
     currentIncognito(tab),
@@ -218,7 +219,7 @@ async function closeMatchingTabs(findFn, tab) {
   const tabs = allTabs.filter(t => Boolean(t.incognito) === incognito);
   const { toClose, message } = findFn(tabs, settings);
   if (!toClose.length) return { message };
-  const commit = await undo.begin(toClose, incognito);
+  const commit = await undo.begin(toClose, incognito, { source });
   try {
     await browser.tabs.remove(toClose);
   } catch (err) {
@@ -230,7 +231,7 @@ async function closeMatchingTabs(findFn, tab) {
   return { message, undoable: await commit(toClose) };
 }
 
-const closeDuplicates = tab => closeMatchingTabs(findDuplicates, tab);
+const closeDuplicates = tab => closeMatchingTabs(findDuplicates, tab, 'duplicates');
 
 async function mergeWindows() {
   const [windows, focused] = await Promise.all([
@@ -307,17 +308,36 @@ async function enrichTabsWithHistory(tabs, criteria, now) {
         const remaining = deadline - Date.now();
         if (remaining <= 0) { controller.abort(); return; }
         try {
-          // getVisits looks up this exact URL. history.search matches text and
-          // returns the most recent pages first, so newer pages under the same
-          // address can push out the page itself.
-          const visits = await withTimeout(
-            browser.history.getVisits({ url }),
-            Math.min(HISTORY_SORT_ITEM_TIMEOUT_MS, remaining),
-          );
-          const visitCount = Array.isArray(visits) ? visits.length : 0;
-          const lastVisitTime = visitCount
-            ? visits.reduce((latest, visit) => Math.max(latest, visit?.visitTime || 0), 0)
-            : 0;
+          // Fast path: history.search returns scalar visitCount/lastVisitTime without
+          // materializing thousands of VisitItems for heavily visited URLs. When
+          // newer pages under the same address (or URL encoding) push out the exact
+          // URL, fall back to history.getVisits for an exact lookup.
+          let visitCount = 0;
+          let lastVisitTime = 0;
+          let exact = null;
+          try {
+            const found = await withTimeout(
+              browser.history.search({ text: url, startTime: 0, maxResults: 5 }),
+              Math.min(HISTORY_SORT_ITEM_TIMEOUT_MS, remaining),
+            );
+            if (Array.isArray(found)) exact = found.find(item => item?.url === url) ?? null;
+          } catch { /* fall back to getVisits */ }
+
+          if (exact && Number.isFinite(exact.visitCount) && exact.visitCount > 0) {
+            visitCount = exact.visitCount;
+            lastVisitTime = Number.isFinite(exact.lastVisitTime) && exact.lastVisitTime > 0 ? exact.lastVisitTime : 0;
+          } else {
+            const left = deadline - Date.now();
+            if (left <= 0) { controller.abort(); return; }
+            const visits = await withTimeout(
+              browser.history.getVisits({ url }),
+              Math.min(HISTORY_SORT_ITEM_TIMEOUT_MS, left),
+            );
+            visitCount = Array.isArray(visits) ? visits.length : 0;
+            lastVisitTime = visitCount
+              ? visits.reduce((latest, visit) => Math.max(latest, visit?.visitTime || 0), 0)
+              : 0;
+          }
           const frecency = criteria === 'frecency' ? computeFrecency(visitCount, lastVisitTime, now) : 0;
           stats.set(url, { visitCount, frecency });
         } catch {
@@ -340,11 +360,6 @@ async function sortTabs(criteria, direction) {
   const settings = await getSettings();
   criteria = criteria || settings.lastSortCriteria;
   direction = direction || settings.lastSortDirection;
-
-  await saveSettings({
-    lastSortCriteria: criteria,
-    lastSortDirection: direction,
-  });
 
   const tabs = await browser.tabs.query({ currentWindow: true });
 
@@ -370,7 +385,7 @@ async function sortTabs(criteria, direction) {
   return { message };
 }
 
-const closeBlankTabs = tab => closeMatchingTabs(findBlankTabs, tab);
+const closeBlankTabs = tab => closeMatchingTabs(findBlankTabs, tab, 'blanks');
 
 async function windowIncognito(windowId) {
   if (!Number.isSafeInteger(windowId)) return currentIncognito();

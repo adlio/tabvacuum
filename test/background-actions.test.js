@@ -328,10 +328,29 @@ describe('keyboard commands', () => {
       expect(messages()[0]).not.toMatch(/^Error/);
     });
 
-  it('sort-tabs uses the saved sort settings', async () => {
+  it('sort-tabs uses the saved sort settings without overwriting them', async () => {
+    api.tabs.query.mockResolvedValue([
+      { id: 1, windowId: 1, url: 'https://a.example/', title: 'Alpha', pinned: false },
+      { id: 2, windowId: 1, url: 'https://z.example/', title: 'Zeta', pinned: false },
+      { id: 3, windowId: 1, url: 'https://m.example/', title: 'Middle', pinned: false },
+    ]);
     api.storage.local.get.mockImplementation(async d => ({ ...d, lastSortCriteria: 'title', lastSortDirection: 'desc' }));
     await listeners.command('sort-tabs', { id: 1 });
-    expect(api.storage.local.set).toHaveBeenCalledWith({ lastSortCriteria: 'title', lastSortDirection: 'desc' });
+    expect(messages()).toEqual(['Sorted 3 tabs by title']);
+    expect(api.tabs.move.mock.calls.map(([id]) => id)).toEqual([2, 3, 1]);
+    expect(api.storage.local.set).not.toHaveBeenCalled();
+  });
+
+  it('one-off popup and context-menu sorts do not overwrite saved default sort settings', async () => {
+    await send({ command: 'saveSettings', settings: { lastSortCriteria: 'frecency', lastSortDirection: 'desc' } }, OPTIONS).replied;
+    api.storage.local.set.mockClear();
+
+    await send({ command: 'sortTabs', criteria: 'url', direction: 'asc' }).replied;
+    await listeners.menu({ menuItemId: 'tv-sort-title' });
+
+    expect(api.storage.local.set).not.toHaveBeenCalled();
+    const settings = await send({ command: 'getSettings' }, OPTIONS).replied;
+    expect(settings).toMatchObject({ lastSortCriteria: 'frecency', lastSortDirection: 'desc' });
   });
 
   it('an action failure is notified and does not reject the listener', async () => {
@@ -568,6 +587,41 @@ describe('bounded history sorting, context isolation, menus, and safe replies', 
     expect(api.tabs.move.mock.calls.map(([id]) => id)).toEqual([3, 4, 5, 2]);
   });
 
+  it('history-based sort uses history.search fast path for exact matches and falls back to getVisits when missing or failing', async () => {
+    const now = Date.now();
+    api.tabs.query.mockResolvedValue([
+      { id: 1, windowId: 1, url: 'https://heavy.example/', pinned: false },
+      { id: 2, windowId: 1, url: 'https://subpages.example/', pinned: false },
+      { id: 3, windowId: 1, url: 'https://search-err.example/', pinned: false },
+    ]);
+    api.history.search.mockImplementation(async ({ text }) => {
+      if (text === 'https://heavy.example/') {
+        return [
+          { url: 'https://heavy.example/other', visitCount: 1, lastVisitTime: now },
+          { url: 'https://heavy.example/', visitCount: 5000, lastVisitTime: now - 1000 },
+        ];
+      }
+      if (text === 'https://subpages.example/') {
+        return [{ url: 'https://subpages.example/newer', visitCount: 1, lastVisitTime: now }];
+      }
+      throw new Error('search failed');
+    });
+    api.history.getVisits.mockImplementation(async ({ url }) => {
+      if (url === 'https://subpages.example/') return Array.from({ length: 20 }, (_, i) => ({ visitTime: now - 1000 - i }));
+      if (url === 'https://search-err.example/') return [{ visitTime: now - 2000 }];
+      return [];
+    });
+
+    const result = await send({ command: 'sortTabs', criteria: 'frecency', direction: 'desc' }).replied;
+    expect(result.error).toBeUndefined();
+    // heavy.example was answered directly by history.search without calling getVisits.
+    expect(api.history.getVisits.mock.calls.map(([{ url }]) => url)).toEqual([
+      'https://subpages.example/',
+      'https://search-err.example/',
+    ]);
+    expect(api.tabs.move.mock.calls.map(([id]) => id)).toEqual([1, 2, 3]);
+  });
+
   it('closeDuplicates keeps normal and private tabs separate', async () => {
     api.tabs.query.mockResolvedValue([
       { id: 1, windowId: 1, url: 'https://shared.example/', active: true, pinned: false, audible: false, incognito: false },
@@ -738,7 +792,7 @@ describe('undo after closing tabs (R16)', () => {
     const closed = await send({ command: 'closeDuplicates' }).replied;
     expect(closed).toEqual({ message: 'Closed 1 duplicate tab' }); // no undo data leaks into the reply
     const offer = await counts();
-    expect(offer).toEqual({ id: expect.any(String), count: 1 });
+    expect(offer).toEqual({ id: expect.any(String), count: 1, source: 'duplicates' });
 
     const result = await send({ command: 'undoClose', windowId: 1, batchId: offer.id }).replied;
     expect(result).toEqual({ message: 'Reopened 1 tab' });
@@ -775,6 +829,33 @@ describe('undo after closing tabs (R16)', () => {
     const result = await send({ command: 'closeDuplicates' }).replied;
     expect(result).toEqual({ message: 'Closed 1 duplicate tab' });
     expect(messages()).toEqual(['Closed 1 duplicate tab']);
+  });
+
+  it('tags blank-tab and stale-tab undo offers with their source', async () => {
+    api.tabs.query.mockResolvedValue([
+      { id: 1, windowId: 1, index: 0, url: 'https://keep.example/', active: true, pinned: false, audible: false, incognito: false, status: 'complete', lastAccessed: Date.now() },
+      { id: 2, windowId: 1, index: 1, url: 'about:blank', active: false, pinned: false, audible: false, incognito: false, status: 'complete', lastAccessed: Date.now() - 30 * DAY },
+    ]);
+    await send({ command: 'closeBlankTabs' }).replied;
+    expect(await counts()).toEqual({ id: expect.any(String), count: 1, source: 'blanks' });
+
+    const staleTab = { id: 4, windowId: 1, index: 1, url: 'https://old.example/', active: false, pinned: false, audible: false, incognito: false, status: 'complete', lastAccessed: Date.now() - 30 * DAY };
+    const staleTabs = [
+      { id: 1, windowId: 1, index: 0, url: 'https://keep.example/', active: true, pinned: false, audible: false, incognito: false, status: 'complete', lastAccessed: Date.now() },
+      staleTab,
+    ];
+    api.tabs.query.mockImplementation(async () => staleTabs.map(t => ({ ...t })));
+    api.tabs.get.mockImplementation(async id => {
+      const found = staleTabs.find(t => t.id === id);
+      if (!found) throw new Error('No tab');
+      return { ...found };
+    });
+    api.windows.get.mockImplementation(async (id, options) => ({
+      id, type: 'normal', incognito: false, ...(options?.populate ? { tabs: staleTabs.map(t => ({ ...t })) } : {}),
+    }));
+    const state = await send({ command: 'getStaleState', windowId: 1 }).replied;
+    await send({ command: 'closeStalePreview', windowId: 1, previewId: state.preview.id }).replied;
+    expect(await counts()).toEqual({ id: expect.any(String), count: 1, source: 'stale' });
   });
 
   it('refuses undo from pages other than the popup and Settings', () => {
