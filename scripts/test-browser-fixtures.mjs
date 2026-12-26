@@ -8,9 +8,9 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 
 // The page background each theme should render, read from the product's own
-// `--background` tokens so a palette change cannot leave the suites behind.
-const [LIGHT, DARK] = [...readFileSync(new URL('../src/ui-theme.css', import.meta.url), 'utf8')
-  .matchAll(/--background:\s*#([0-9a-f]{6});/g)].map(([, hex]) => `rgb(${hex.match(/../g).map(c => parseInt(c, 16)).join(', ')})`);
+// `--background` token so a palette change cannot leave the suites behind.
+const [LIGHT, DARK] = (readFileSync(new URL('../src/ui-theme.css', import.meta.url), 'utf8')
+  .match(/--background:\s*light-dark\(#([0-9a-f]{6}), #([0-9a-f]{6})\);/) ?? []).slice(1).map(hex => `rgb(${hex.match(/../g).map(c => parseInt(c, 16)).join(', ')})`);
 assert(LIGHT && DARK && LIGHT !== DARK, 'ui-theme.css defines a light and a dark --background');
 export const BACKGROUND = { light: LIGHT, dark: DARK };
 
@@ -59,7 +59,8 @@ function page(url) {
   const special = expandedPage(url);
   if (special) return special;
   const title = titleFor(url);
-  const extra = url === '/hostile-css' ? `<style>${HOSTILE_CSS}</style>` : '';
+  // A site with its own dark theme, whatever the browser prefers.
+  const extra = url === '/hostile-css' ? `<style>${HOSTILE_CSS}</style>` : /^\/disposable\/.*-dark$/.test(url) ? '<style>:root{color-scheme:dark}</style>' : '';
   const cards = ['Milestones', 'Owners', 'Risks', 'Launch plan', 'Metrics', 'Open questions']
     .map(name => `<section class="card"><h2>${name}</h2><p>Placeholder content for ${name.toLowerCase()} on this page.</p></section>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>

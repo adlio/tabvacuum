@@ -29,6 +29,8 @@ and the auto-generated GitHub release notes for each tag.
   with more than 1,000 newer history entries under its address.
 - **Search** keeps its keyboard hints on screen in very small windows, where the
   source buttons used to push them off the bottom.
+- **Search** keeps its light or dark look when you close the tab it is open over.
+  It used to switch to the look of the next page or window.
 
 ## [0.11.2] - 2026-12-23
 

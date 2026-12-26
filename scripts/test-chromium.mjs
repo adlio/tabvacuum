@@ -331,6 +331,8 @@ try {
     multiSelected: () => api(() => chrome.tabs.query({ highlighted: true }).then(tabs => tabs.length)),
     tabCount: () => api(() => chrome.tabs.query({ windowType: 'normal' }).then(tabs => tabs.length)),
     scheme: async value => uiPage()?.emulateMedia({ colorScheme: value }),
+    // Emulation reaches one page and every frame in it, over the page's own color-scheme.
+    emulatesScheme: true,
     async shot(name, what) {
       const file = path.join(directory, `${name}.png`);
       await sleep(400);

@@ -1471,9 +1471,10 @@ describe('closing the tab that hosts an embedded search', () => {
 
   it('stores only well-formed state fields', () => {
     const hostile = { query: 'x'.repeat(9000), mode: 'admin', sources: { history: 'yes', content: true, evil: true },
-      highlight: { key: 1 }, checked: [1, 1, '2', 2.5, -0, 3], focus: 'page', focusTabId: '4', script: 'alert(1)' };
+      highlight: { key: 1 }, checked: [1, 1, '2', 2.5, -0, 3], focus: 'page', focusTabId: '4', scheme: 'dark"]', script: 'alert(1)' };
     expect(handoffState(hostile, [1])).toEqual({ query: '', mode: 'tabs', sources: { tabs: true, bookmarks: false, history: false, content: true },
-      highlight: '', checked: [], order: [], focus: 'list', focusTabId: undefined, closing: [1] });
+      highlight: '', checked: [], order: [], focus: 'list', focusTabId: undefined, scheme: undefined, closing: [1] });
+    expect(handoffState({ scheme: 'dark' }, [1])).toMatchObject({ scheme: 'dark' });
     expect(handoffState({ mode: 'tabs', focus: 'close-tabs', order: [3, 3, 'x', 1, 2.5] }, [1])).toMatchObject({ focus: 'list', order: [3, 1] });
     expect(handoffState({ mode: 'select', focus: 'close-tabs' }, [1])).toMatchObject({ focus: 'close-tabs' });
     expect(handoffState({ mode: 'search', focus: 'row-close', focusTabId: 4 }, [1])).toMatchObject({ mode: 'search', focus: 'row-close', focusTabId: 4 });

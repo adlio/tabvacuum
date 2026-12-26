@@ -964,6 +964,11 @@ export function startSearch({ document, window, browser }) {
     announce('Filter cleared.');
   }
 
+  // An embedded page takes light or dark from the page around it, so a search
+  // that moves carries its look along. One that already moved keeps its own.
+  const scheme = () => document.documentElement.dataset.scheme ??
+    (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+
   // Where focus is, as the replacement for a closing host should restore it.
   function focusState() {
     const focus = document.activeElement;
@@ -996,7 +1001,7 @@ export function startSearch({ document, window, browser }) {
     // first; the backend restores this state there, never in the page.
     if (embedded && tabIds.includes(context.currentTabId)) {
       request.state = { query: query.value, mode, sources: { ...sources }, highlight: selectedKey() ?? '',
-        checked: [...checked], order: displayedTabIds(), ...focusState() };
+        checked: [...checked], order: displayedTabIds(), scheme: scheme(), ...focusState() };
     }
     beginClose();
     let response;
@@ -1032,6 +1037,7 @@ export function startSearch({ document, window, browser }) {
     const state = raw && typeof raw === 'object' ? raw : {};
     const tabIds = idList(state.closing);
     pendingListKeys.length = 0;
+    if (state.scheme === 'light' || state.scheme === 'dark') document.documentElement.dataset.scheme = state.scheme;
     query.value = typeof state.query === 'string' ? state.query : '';
     // Sources carry over; any that lost access meanwhile drop, as on a poll.
     const carried = normalizeSources(state.sources);
