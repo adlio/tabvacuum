@@ -2,7 +2,7 @@
 // search, bookmark access (R15), and tab group access in Chrome. Each asks for access only
 // when the user clicks its Allow button, and never reads pages or bookmarks itself.
 
-import { BOOKMARK_PERMISSION, CONTENT_ORIGINS, TAB_GROUP_PERMISSION } from './utils.js';
+import { BOOKMARK_PERMISSION, CONTENT_ORIGINS, TAB_GROUP_PERMISSION, hasOptionalTabGroups } from './utils.js';
 
 const CONTENT = {
   ids: {
@@ -58,7 +58,7 @@ const TAB_GROUPS = {
     allowed: 'Tab group access allowed.',
     denied: 'Tab group access was not allowed.',
     failed: 'Could not request tab group access.',
-    confirm: 'Remove tab group access? Merge windows will stop keeping group names and colors, and Search will stop matching group names.',
+    confirm: 'Remove tab group access? Merge windows and Undo will stop keeping group names and colors, and Search will stop matching group names.',
     removed: 'Tab group access removed.',
     notRemoved: 'Tab group access was not removed.',
     removeFailed: 'Could not remove tab group access.',
@@ -151,7 +151,7 @@ export function startBookmarkPermissions(env) {
 /** Shown only where tab group access is optional (Chrome); Firefox includes it. */
 export function startTabGroupPermissions(env) {
   const root = env.document.getElementById(TAB_GROUPS.ids.root);
-  if (!root || !env.browser?.runtime?.getManifest?.()?.optional_permissions?.includes('tabGroups')) return null;
+  if (!root || !hasOptionalTabGroups(env.browser)) return null;
   root.hidden = false;
   return startPermissionControl(env, TAB_GROUPS);
 }

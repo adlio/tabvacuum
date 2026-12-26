@@ -671,4 +671,55 @@ describe('persistent Search filter (T58)', () => {
     expect(await env.service.setPinnedFilter(null, false)).toBeNull();
     expect((await env.service.getContext(10)).pinnedFilter).toBeUndefined();
   });
+
+  it('clears the private pinned filter in Firefox when the last private window closes', async () => {
+    const env = fixture();
+    const session = new Map();
+    let onWindowRemoved;
+    let windows = [{ id: 10, incognito: false }, { id: 30, incognito: true }];
+    env.api.windows.onRemoved = { addListener: fn => { onWindowRemoved = fn; } };
+    env.api.windows.getAll = vi.fn(async () => windows);
+    env.api.storage.session = {
+      get: vi.fn(async keys => {
+        const list = Array.isArray(keys) ? keys : [keys];
+        return Object.fromEntries(list.filter(k => session.has(k)).map(k => [k, session.get(k)]));
+      }),
+      set: vi.fn(async items => { for (const [k, v] of Object.entries(items)) session.set(k, v); }),
+      remove: vi.fn(async keys => { for (const k of [].concat(keys)) session.delete(k); }),
+    };
+    env.service.installFocusTracking();
+    await env.service.setPinnedFilter({ query: 'normal-q', sources: { tabs: true } }, false);
+    await env.service.setPinnedFilter({ query: 'secret-q', sources: { tabs: true } }, true);
+    expect((await env.service.getPinnedFilter(true)).query).toBe('secret-q');
+
+    windows = [{ id: 10, incognito: false }];
+    onWindowRemoved(30);
+    await vi.waitFor(async () => expect(await env.service.getPinnedFilter(true)).toBeNull());
+    expect((await env.service.getPinnedFilter(false)).query).toBe('normal-q');
+  });
+
+  it("keeps Chrome's private pinned filter in incognito Cache storage, never in shared storage.session", async () => {
+    const env = fixture();
+    const entries = new Map();
+    const caches = {
+      open: async () => ({
+        match: async key => entries.get(key)?.clone(),
+        put: async (key, value) => { entries.set(key, value); },
+        delete: async key => { entries.delete(key); },
+      }),
+    };
+    env.api.runtime.getManifest = () => ({ incognito: 'split' });
+    const service = createSearchService(env.api, { caches });
+    await service.setPinnedFilter({ query: 'private-topic', sources: { tabs: true } }, true);
+    expect(env.api.storage.session.set).not.toHaveBeenCalled();
+    expect(await service.getPinnedFilter(true)).toEqual({
+      query: 'private-topic',
+      sources: { tabs: true, bookmarks: false, history: false, content: false },
+    });
+    // Survives a worker restart in the same private session, and clears cleanly.
+    const restarted = createSearchService(env.api, { caches });
+    expect((await restarted.getPinnedFilter(true)).query).toBe('private-topic');
+    await restarted.setPinnedFilter(null, true);
+    expect(await restarted.getPinnedFilter(true)).toBeNull();
+  });
 });

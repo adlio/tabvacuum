@@ -2,34 +2,12 @@
 // undo-core.js. Closed tabs are remembered in memory-backed browser storage, so
 // they survive a stopped worker but never reach disk.
 import { addBatch, buildBatch, createProperties, planReopen, reopenMessage } from './undo-core.js';
-import { isWebUrl, serial } from './utils.js';
+import { createSessionStore, isWebUrl, lacksGroupAccess, serial } from './utils.js';
 
 export const NOTHING_TO_UNDO = 'Nothing to undo';
 const NO_WINDOW = 'Open a browser window first, then undo again.';
 
 const isPrivateTab = tab => Boolean(tab?.incognito);
-const keyOf = isPrivate => `undo.${isPrivate ? 'private' : 'normal'}`;
-
-function sessionStore(area, key) {
-  return {
-    read: async () => (await area.get(key))[key],
-    write: batches => (batches.length ? area.set({ [key]: batches }) : area.remove(key)),
-  };
-}
-
-/**
- * Chrome's private worker shares storage.session with the normal one and stops
- * before it can clear it, which would leave private addresses behind. Its Cache
- * storage belongs to the private session and is deleted with it.
- */
-function privateCacheStore(caches) {
-  const url = 'https://undo.invalid/batches'; // only a key, never requested
-  const open = () => caches.open('undo');
-  return {
-    read: async () => (await (await open()).match(url))?.json(),
-    write: async batches => (await open()).put(url, new Response(JSON.stringify(batches))),
-  };
-}
 
 export function createUndoService(api, {
   newId = () => crypto.randomUUID(),
@@ -37,13 +15,12 @@ export function createUndoService(api, {
   firefox = String(api.runtime.getURL('')).startsWith('moz-extension:'),
   caches = globalThis.caches,
 } = {}) {
-  const session = api.storage.session;
-  const split = api.runtime.getManifest?.()?.incognito === 'split';
-  const stores = {
-    normal: sessionStore(session, keyOf(false)),
-    private: split ? privateCacheStore(caches) : sessionStore(session, keyOf(true)),
-  };
-  const storeOf = isPrivate => stores[isPrivate ? 'private' : 'normal'];
+  const store = createSessionStore(api, {
+    namespace: 'undo',
+    normalKey: 'undo.normal',
+    privateKey: 'undo.private',
+    caches,
+  });
   const queue = serial(); // every read-modify-write of the saved batches
 
   async function windowsOf(isPrivate) {
@@ -52,11 +29,11 @@ export function createUndoService(api, {
   }
 
   async function load(isPrivate) {
-    const batches = await storeOf(isPrivate).read();
+    const batches = await store.read(isPrivate);
     return Array.isArray(batches) ? batches : [];
   }
 
-  const save = (isPrivate, batches) => storeOf(isPrivate).write(batches);
+  const save = (isPrivate, batches) => store.write(isPrivate, batches.length ? batches : undefined);
 
   async function readGroups(tabs) {
     const groups = {};
@@ -70,9 +47,6 @@ export function createUndoService(api, {
     }
     return groups;
   }
-
-  const lacksGroupAccess = () => !api.tabGroups &&
-    Boolean(api.runtime.getManifest?.()?.optional_permissions?.includes('tabGroups'));
 
   /**
    * Call before closing tabs, with every tab that might close. Returns
@@ -170,18 +144,15 @@ export function createUndoService(api, {
         }
       }
       const rebuiltWithoutMeta = await regroup(batch, created).catch(() => false);
-      return { message: reopenMessage(created.length, failed, { groupAccessHint: rebuiltWithoutMeta && lacksGroupAccess() }) };
+      return { message: reopenMessage(created.length, failed, { groupAccessHint: rebuiltWithoutMeta && lacksGroupAccess(api) }) };
     });
   }
 
   /** Firefox: forgets closed private tabs when the last private window closes. */
   function install() {
-    if (split) return;
-    api.windows?.onRemoved?.addListener?.(() => {
-      queue(async () => {
-        if ((await load(true)).length && !(await windowsOf(true)).length) await save(true, []);
-      }).catch(() => {});
-    });
+    store.onPrivateSessionEnd(() => queue(async () => {
+      if ((await load(true)).length) await save(true, []);
+    }));
   }
 
   return { install, begin, peek, undo };

@@ -3,7 +3,7 @@ import './polyfill.js';
 import {
   findDuplicates, planMerge, planSort, findBlankTabs, computeFrecency, validateGeneralSettings,
 } from './core.js';
-import { DAY_MS, GROUP_ACCESS_HINT, errorText, isWebUrl, mapLimit, withTimeout } from './utils.js';
+import { DAY_MS, GROUP_ACCESS_HINT, errorText, isWebUrl, lacksGroupAccess, mapLimit, withTimeout } from './utils.js';
 
 import { createSearchService } from './search-service.js';
 import { normalizeDefaultSources } from './search-sources-core.js';
@@ -126,11 +126,6 @@ const stale = createStaleService(browser, {
   beforeClose: (tabIds, isPrivate) => undo.begin(tabIds, isPrivate, { source: 'stale' }),
 });
 stale.install();
-
-// Chrome asks for tab group access separately (optional permission); Firefox
-// includes it. Without it the tabGroups API is absent.
-const lacksGroupAccess = () => !browser.tabGroups &&
-  Boolean(browser.runtime.getManifest?.()?.optional_permissions?.includes('tabGroups'));
 
 const SORT_INTENT_KEY = 'sort.openPopupIntent';
 const SORT_INTENT_TTL_MS = 15_000;
@@ -291,7 +286,7 @@ async function mergeWindows() {
     }
   }
 
-  return { message: sourceGroups.length && lacksGroupAccess() ? `${message}. ${GROUP_ACCESS_HINT}` : message };
+  return { message: sourceGroups.length && lacksGroupAccess(browser) ? `${message}. ${GROUP_ACCESS_HINT}` : message };
 }
 
 async function enrichTabsWithHistory(tabs, criteria, now) {

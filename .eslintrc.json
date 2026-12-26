@@ -19,7 +19,7 @@
   },
   "overrides": [
     {
-      "files": ["scripts/build.js", "vitest.config.js"],
+      "files": ["scripts/*.js", "scripts/*.mjs", "vitest.config.js"],
       "env": {
         "node": true,
         "browser": false,

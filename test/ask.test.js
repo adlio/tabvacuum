@@ -92,6 +92,7 @@ describe('Ask first prompt page', () => {
       expect(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')).not.toContain('ask.html');
     }
     expect(html).toContain("<title>Already open — Aaron's Tab Vacuum</title>");
+    expect(html).toContain('Settings &gt; Duplicate Tabs.');
     expect(html).not.toMatch(/TabVacuum/);
   });
 });

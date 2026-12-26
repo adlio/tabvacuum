@@ -10,6 +10,11 @@ and the auto-generated GitHub release notes for each tag.
 
 ## [Unreleased]
 
+### Added
+- **Firefox shortcut conflict warnings:** Recording a keyboard shortcut in
+  Settings now warns if the key combination is already bound to another Tab
+  Vacuum command instead of silently overwriting or failing.
+
 ### Changed
 - **Undo** in the toolbar menu now names what will be reopened (duplicates,
   blank tabs, stale tabs, or tabs closed from Search).
@@ -17,12 +22,18 @@ and the auto-generated GitHub release notes for each tag.
   overwrite your **Default sort order** in Settings.
 
 ### Fixed
+- **Private-window session hygiene:** Pinned Search filters and Duplicate
+  prevention state in private windows now stay in incognito-only Cache storage
+  on Chrome and are cleared automatically when the last private window closes
+  on Firefox.
 - **Most visited** and **Frequent & recent** sorting now use a fast exact-URL
   history search first and fall back to `history.getVisits()` only when needed,
   avoiding per-URL timeouts on heavily visited pages.
 - **Undo** on Chrome now notes when rebuilt tab groups could not keep their
   names and colors because optional tab group access is not enabled, matching
   **Merge windows** and updated copy in Settings.
+- Updated duplicate-prevention notices and the **Ask before switching** prompt
+  to point to **Settings → Duplicate Tabs**.
 
 ## [0.12.0] - 2026-12-25
 

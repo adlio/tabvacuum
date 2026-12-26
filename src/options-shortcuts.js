@@ -284,6 +284,11 @@ export function startShortcutSettings({ document, browser, onStatus = () => {} }
       onStatus(parsed.error, { error: true });
       return;
     }
+    const conflict = commands.find(other => other.name !== cmdName && other.shortcut && sameShortcut(other.shortcut, parsed.shortcut));
+    if (conflict) {
+      onStatus(`${formatShortcut(parsed.shortcut, os).label} is already used by ${conflict.description || conflict.name}`, { error: true });
+      return;
+    }
     recording = null;
     try {
       await browser.commands.update({ name: cmdName, shortcut: parsed.shortcut });

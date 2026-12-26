@@ -192,12 +192,13 @@ describe('tab group permission settings', () => {
         remove: vi.fn(async () => { granted = false; return true; }),
       },
     };
-    const document = { getElementById: id => els[id] ?? null, defaultView: { confirm: () => true } };
-    return { els, browser, controller: startTabGroupPermissions({ document, browser }) };
+    const confirm = vi.fn(() => true);
+    const document = { getElementById: id => els[id] ?? null, defaultView: { confirm } };
+    return { els, browser, confirm, controller: startTabGroupPermissions({ document, browser }) };
   }
 
   it('shows the control and requests only tabGroups where access is optional', async () => {
-    const { els, browser, controller } = start(['bookmarks', 'tabGroups']);
+    const { els, browser, confirm, controller } = start(['bookmarks', 'tabGroups']);
     await controller.ready;
     expect(els['group-permissions'].hidden).toBe(false);
     expect(els['group-access-state'].textContent).toBe('Not allowed');
@@ -206,6 +207,7 @@ describe('tab group permission settings', () => {
     await pending;
     expect(els['group-access-state'].textContent).toBe('Allowed');
     await els['group-access-revoke'].handlers.click[0]();
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Merge windows and Undo/));
     expect(browser.permissions.remove).toHaveBeenCalledWith({ permissions: ['tabGroups'] });
     expect(els['group-access-message'].textContent).toBe('Tab group access removed.');
   });

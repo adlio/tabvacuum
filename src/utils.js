@@ -9,6 +9,78 @@ export const BOOKMARK_PERMISSION = Object.freeze({ permissions: ['bookmarks'] })
 export const TAB_GROUP_PERMISSION = Object.freeze({ permissions: ['tabGroups'] });
 export const GROUP_ACCESS_HINT = 'Tab group names and colors were not kept. To keep them next time, allow tab group access in Settings > Tab Search.';
 
+export const hasOptionalTabGroups = api =>
+  Boolean(api?.runtime?.getManifest?.()?.optional_permissions?.includes('tabGroups'));
+
+export const lacksGroupAccess = api => !api?.tabGroups && hasOptionalTabGroups(api);
+
+/**
+ * Session-scoped key/value store split by privacy mode.
+ *
+ * Normal mode uses `storage.session`.
+ * Private mode uses the Cache API in Chrome split-incognito workers (where
+ * `storage.session` is shared with the normal worker and outlives incognito)
+ * and `storage.session` in Firefox (where a single background serves both
+ * contexts and clears private data when the last private window closes).
+ */
+export function createSessionStore(api, {
+  namespace,
+  normalKey,
+  privateKey,
+  caches = globalThis.caches,
+}) {
+  const split = api.runtime.getManifest?.()?.incognito === 'split';
+  const sessionEntry = key => ({
+    read: async () => (await api.storage.session.get(key))?.[key],
+    write: value => (value === undefined ? api.storage.session.remove(key) : api.storage.session.set({ [key]: value })),
+    clear: () => api.storage.session.remove(key),
+  });
+  const cacheEntry = () => {
+    const url = `https://${namespace}.invalid/${privateKey}`;
+    const open = () => caches.open(namespace);
+    const remove = async cache => {
+      if (typeof cache.delete === 'function') await cache.delete(url);
+      else await cache.put(url, new Response(JSON.stringify(null)));
+    };
+    return {
+      read: async () => {
+        const res = await (await open()).match(url);
+        if (!res) return undefined;
+        const parsed = await res.json();
+        return parsed === null ? undefined : parsed;
+      },
+      write: async value => {
+        const cache = await open();
+        if (value === undefined) await remove(cache);
+        else await cache.put(url, new Response(JSON.stringify(value)));
+      },
+      clear: async () => remove(await open()),
+    };
+  };
+  const normal = sessionEntry(normalKey);
+  const priv = split && caches ? cacheEntry() : sessionEntry(privateKey);
+  const of = isPrivate => (isPrivate ? priv : normal);
+  return {
+    split,
+    read: isPrivate => of(isPrivate).read(),
+    write: (isPrivate, value) => of(isPrivate).write(value),
+    clear: isPrivate => of(isPrivate).clear(),
+    /** Firefox (non-split): runs `onEmpty` when the last private window closes. */
+    onPrivateSessionEnd(onEmpty) {
+      if (split) return;
+      api.windows?.onRemoved?.addListener?.(() => {
+        Promise.resolve(api.windows.getAll?.())
+          .then(windows => {
+            if (Array.isArray(windows) && !windows.some(w => Boolean(w.incognito))) {
+              return onEmpty();
+            }
+          })
+          .catch(() => {});
+      });
+    },
+  };
+}
+
 export const errorText = err => String(err?.message ?? err ?? 'Unknown error');
 
 export const isWebUrl = url => typeof url === 'string' && /^https?:\/\//i.test(url);
