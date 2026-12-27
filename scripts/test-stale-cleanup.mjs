@@ -1109,7 +1109,7 @@ try {
     // Tabs still projected for the next run (e.g. the crossing tab) keep a
     // caption, correctly. Closing them by hand leaves an enabled-zero state.
     const projected = await expected('auto', stored.staleNextRunAt);
-    let s = await state();
+    let s = await waitState(x => x.caption !== 'Checking…', 'status after the sweep');
     if (projected.length) {
       check(s.caption === caption(projected.length, stored.staleNextRunAt, b.nowB()), 'after the sweep, the caption still counts tabs projected for the next run', { got: s.caption, projected });
       await api(`for (const t of await api.tabs.query({})) if (${JSON.stringify(projected.map(urlOf))}.includes(t.url)) await api.tabs.remove(t.id); return true;`);
