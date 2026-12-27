@@ -612,6 +612,8 @@ try {
   const openUrls = async () => (await snapshot()).map(t => t.url);
   const local = keys => api(`return await api.storage.local.get(${JSON.stringify(keys)});`);
   const alarm = () => api(`return (await api.alarms.get(${JSON.stringify(STALE_ALARM)})) ?? null;`);
+  // The preference, the planned run and its alarm are written one after another. The checks after this say which is wrong.
+  const planned = () => until(async () => { const { staleNextRunAt } = await local(['staleNextRunAt']); return staleNextRunAt && (await alarm())?.scheduledTime === staleNextRunAt; }, 'run planned').catch(() => {});
   const closePopup = async () => { if (await isOpen()) await popup('window.close(); return true;').catch(() => {}); await until(async () => !await isOpen(), 'popup closed'); };
   const expandStale = () => popup('const b=document.getElementById("btn-stale"); if (b.getAttribute("aria-expanded") !== "true") b.click(); return true;');
   const shot = async (label, what) => { await sleep(450); capture(label, what); };
@@ -892,6 +894,7 @@ try {
     let s = await waitState(x => x.autoDisabled !== 'true' && /If turned on/.test(x.autoDetail), 'enable allowed');
     await popup('document.getElementById("stale-auto").click(); return true;');
     await until(async () => (await local(['autoCloseStaleEnabled'])).autoCloseStaleEnabled === true, 'enabled saved');
+    await planned();
     const stored = await local(['staleNextRunAt']);
     const a = await alarm();
     const nowB = b.nowB();
@@ -1078,6 +1081,7 @@ try {
     await sleep(800);
     await popup('document.getElementById("stale-auto").click(); return true;');
     await until(async () => (await local(['autoCloseStaleEnabled'])).autoCloseStaleEnabled === true, 'enabled saved');
+    await planned();
     await sleep(1200);
     await popup('document.getElementById("btn-stale").click(); return true;');
     const nowB = b.nowB();
@@ -1101,6 +1105,7 @@ try {
     const open = await openUrls();
     check(due.length > 0 && due.every(slug => !open.includes(urlOf(slug))), 'real alarm sweep closed every due tab', { due, open });
     check(keep.every(slug => open.includes(urlOf(slug))), 'sweep kept pinned, active, single-tab-window' + (audible ? ' and audible' : '') + ' tabs', keep);
+    await planned();
     const stored = await local(['staleNextRunAt']);
     const a = await alarm();
     check(a && a.scheduledTime === stored.staleNextRunAt && stored.staleNextRunAt === nextLocalHour(b.nowB()), 'after the sweep, one alarm at the next whole local hour', { a, stored });
