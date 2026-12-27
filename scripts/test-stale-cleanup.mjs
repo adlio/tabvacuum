@@ -37,7 +37,7 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 import { Builder, By } from 'selenium-webdriver';
 import firefox from 'selenium-webdriver/firefox.js';
-import { outputDir, checker, until, sleep, nativeKeys } from './test-browser-fixtures.mjs';
+import { outputDir, checker, until, sleep, nativeKeys, WORKER_READY } from './test-browser-fixtures.mjs';
 
 const name = process.argv[2];
 assert.ok(['chromium', 'firefox'].includes(name), 'usage: node scripts/test-stale-cleanup.mjs firefox|chromium');
@@ -326,6 +326,8 @@ async function chromiumAdapter() {
   });
   let context = await launch();
   let worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  const started = () => until(() => worker.evaluate(WORKER_READY), 'extension worker started');
+  await started();
   const ext = worker.url().replace(/\/background\.js$/, '');
   const extId = new URL(ext).host;
   let page = context.pages()[0];
@@ -377,6 +379,7 @@ async function chromiumAdapter() {
   const waker = await context.newPage();
   await waker.goto(`${ext}/options.html`).catch(() => {});
   await until(() => (worker = context.serviceWorkers().find(w => w !== previousWorker && w.url().startsWith(ext))), 'reloaded worker', 15000);
+  await started();
   await waker.close();
   normalContextId = (await workerTarget())?.browserContextId ?? normalContextId;
 
@@ -474,12 +477,13 @@ async function chromiumAdapter() {
       await until(async () => (await targets()).some(t => t.type === 'page' && t.url === url && t.browserContextId !== normalContextId), 'incognito page', 15000);
       const ctx = (await targets()).find(t => t.type === 'page' && t.url === url && t.browserContextId !== normalContextId).browserContextId;
       // The incognito worker may start lazily; an extension page in that context wakes it.
-      const started = await until(async () => Boolean(await incognitoWorker()), 'incognito worker', 6000).catch(() => false);
-      if (!started) {
+      const woken = await until(async () => Boolean(await incognitoWorker()), 'incognito worker', 6000).catch(() => false);
+      if (!woken) {
         await cdp.send('Target.createTarget', { url: `${ext}/options.html`, browserContextId: ctx, background: true });
         await until(async () => Boolean(await incognitoWorker()), 'incognito worker (woken)', 15000);
       }
-      fixture('chromium incognito window', { wokenByOptionsPage: !started });
+      await until(async () => evalIn((await incognitoWorker()).targetId, WORKER_READY), 'incognito worker started');
+      fixture('chromium incognito window', { wokenByOptionsPage: !woken });
       privateContextId = ctx;
       // Closing every incognito tab target closes the window (the normal worker cannot see it).
       return { close: async () => {
@@ -497,6 +501,7 @@ async function chromiumAdapter() {
       const wake = await context.newPage();
       await wake.goto(`${ext}/options.html`).catch(() => {});
       await until(() => (worker = context.serviceWorkers().find(w => w !== old && w.url().startsWith(ext))), 'reloaded worker', 15000);
+      await started();
       // Deactivate the wake tab before closing it. Closing the active, last-in-
       // strip tab would reactivate its neighbour and advance THAT tab's native
       // lastAccessed, which silently perturbs the age fixtures (the age basis is
@@ -511,6 +516,7 @@ async function chromiumAdapter() {
       offset = 0;
       context = await launch();
       worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+      await started();
       page = context.pages()[0];
       cdp = await context.browser().newBrowserCDPSession();
       sessions.clear();

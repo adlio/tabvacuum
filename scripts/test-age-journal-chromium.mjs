@@ -47,6 +47,7 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { WORKER_READY } from './test-browser-fixtures.mjs';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const HOUR = 3600_000;
@@ -180,6 +181,10 @@ async function openSwChannel(ms = 30000) {
   await new Promise((res, rej) => { swWs.onopen = () => res(); swWs.onerror = () => rej(new Error('sw ws error')); });
   swWs.onmessage = swDispatch;
   await swSend('Runtime.enable', {});
+  while (!(await swSend('Runtime.evaluate', { expression: WORKER_READY, returnByValue: true })).result?.value) {
+    if (Date.now() - t0 > ms) throw new Error('product service worker did not start');
+    await sleep(100);
+  }
   return extOrigin;
 }
 async function swEvaluate(fn, arg) {

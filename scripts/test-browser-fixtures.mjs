@@ -120,6 +120,10 @@ export async function until(fn, label, ms = 10000) {
 
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// True in a Chromium extension worker whose background.js has run to its end. The worker
+// is a DevTools target before that, when chrome.tabs or our listeners may not exist yet.
+export const WORKER_READY = 'globalThis.chrome?.commands?.onCommand?.hasListeners?.() === true';
+
 /** Real X keyboard events on the test display, optionally focusing a window by title first. */
 export function nativeKeys(env, keys, focusTitle) {
   const args = ['scripts/test-native-key.py'];

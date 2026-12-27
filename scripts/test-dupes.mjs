@@ -26,7 +26,7 @@ import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { existsSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { startDisplay } from './test-display.mjs';
-import { outputDir, sleep, until, nativeKeys } from './test-browser-fixtures.mjs';
+import { outputDir, sleep, until, nativeKeys, WORKER_READY } from './test-browser-fixtures.mjs';
 
 const name = process.argv[2];
 if (!['firefox', 'chromium'].includes(name)) throw new Error('usage: node scripts/test-dupes.mjs firefox|chromium [--only=ID,...]');
@@ -296,7 +296,11 @@ async function chromiumAdapter() {
   const targets = async () => (await cdp.send('Target.getTargets')).targetInfos;
   const workerTargets = async () => (await targets()).filter(t => t.type === 'service_worker' && t.url === `${ext}/background.js`);
   async function evalIn(targetId, body) {
-    if (!sessions.has(targetId)) sessions.set(targetId, (await cdp.send('Target.attachToTarget', { targetId, flatten: false })).sessionId);
+    if (!sessions.has(targetId)) {
+      const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: false });
+      await until(async () => (await send(sessionId, 'Runtime.evaluate', { expression: WORKER_READY, returnByValue: true })).result.value, 'worker started');
+      sessions.set(targetId, sessionId);
+    }
     const r = await send(sessions.get(targetId), 'Runtime.evaluate', { expression: `(async()=>{const api=globalThis.browser||chrome;${body}})()`, returnByValue: true, awaitPromise: true });
     return r.result.value;
   }
