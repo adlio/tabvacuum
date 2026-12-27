@@ -19,7 +19,7 @@ import { cp, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { checker, until } from './test-browser-fixtures.mjs';
+import { checker, until, WORKER_READY } from './test-browser-fixtures.mjs';
 
 const BROWSER = process.argv[2];
 if (!['firefox', 'chromium'].includes(BROWSER)) throw new Error('usage: node scripts/test-organize.mjs firefox|chromium');
@@ -251,7 +251,8 @@ async function chromiumAdapter(build) {
   const names = new Map();
   for (let i = 0; i < 100 && names.size < 2; i++) {
     for (const worker of context.serviceWorkers()) {
-      names.set(await worker.evaluate(() => (globalThis.ready ? 'observer' : 'atv')), worker);
+      const ready = await worker.evaluate(`globalThis.ready ? 'observer' : ${WORKER_READY} ? 'atv' : ''`).catch(() => '');
+      if (ready) names.set(ready, worker);
     }
     if (names.size < 2) await new Promise(r => setTimeout(r, 100));
   }

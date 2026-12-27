@@ -8,7 +8,7 @@ import firefox from 'selenium-webdriver/firefox.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { startDisplay } from './test-display.mjs';
-import { startSite, outputDir, until, sleep, nativeKeys, captureDisplay, recorder } from './test-browser-fixtures.mjs';
+import { startSite, outputDir, until, sleep, nativeKeys, captureDisplay, recorder, WORKER_READY } from './test-browser-fixtures.mjs';
 import { SEARCH_KEYS } from './test-popup-fixture.mjs';
 
 const name = process.argv[2] || 'chromium';
@@ -39,8 +39,7 @@ try {
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
     const ext = worker.url().replace(/\/background\.js$/, '');
     api = body => worker.evaluate(`(async()=>{const api=browser; ${body}})()`);
-    // The worker target appears before its script has run and, on older Chrome, defined `browser`.
-    await until(() => worker.evaluate('typeof browser !== "undefined"'), 'extension worker started');
+    await until(() => worker.evaluate(WORKER_READY), 'extension worker started');
     const page = context.pages()[0];
     await page.goto(originUrl);
     focus = () => page.bringToFront();

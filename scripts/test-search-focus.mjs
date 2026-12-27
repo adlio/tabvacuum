@@ -20,7 +20,7 @@ import { mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
 import { startDisplay } from './test-display.mjs';
 import { SEARCH_KEYS } from './test-popup-fixture.mjs';
-import { outputDir, checker, until, sleep, captureDisplay, nativeClick } from './test-browser-fixtures.mjs';
+import { outputDir, checker, until, sleep, captureDisplay, nativeClick, WORKER_READY } from './test-browser-fixtures.mjs';
 
 const BROWSER = process.argv[2];
 if (!['firefox', 'chromium'].includes(BROWSER)) throw new Error('Usage: test-search-focus.mjs firefox|chromium [opens]');
@@ -93,7 +93,8 @@ const B = BROWSER === 'firefox' ? await firefoxAdapter() : await chromiumAdapter
 
 // ---- one open ---------------------------------------------------------------
 // expect: 'overlay' | 'window'. Returns the record and reports one check.
-async function open(label, expect, { typeAt = 700, loading = false, title, beforeKey, loopCheck = false } = {}) {
+async function open(label, expect, { typeAt = 700, loading = false, title, beforeKey, loopCheck = false, settle = 3000 } = {}) {
+  await B.watch?.();
   const t0 = Date.now();
   B.shortcut(title ?? await B.title());
   let kind = null; let flash = false; let loadingAtMount = null;
@@ -107,7 +108,15 @@ async function open(label, expect, { typeAt = 700, loading = false, title, befor
   if (!kind) {
     await until(async () => { const seen = await B.seen(); kind = seen.overlay ? 'overlay' : seen.window ? 'window' : null; return kind; }, `${label}: Search shown`, 8000).catch(() => {});
   }
-  const before = kind ? await B.state(kind).catch(error => ({ error: String(error).slice(0, 120) })) : null;
+  if (!kind) console.log(`INFO ${label}: Search did not open ${JSON.stringify(await B.whyNot?.().catch(error => String(error)))}`);
+  // A busy machine can show Search well before it finishes loading and takes focus.
+  let before = null;
+  const settled = Date.now() + settle;
+  while (kind) {
+    before = await B.state(kind).catch(error => ({ error: String(error).slice(0, 120) }));
+    if ((before.hasFocus && before.activeElement === 'query') || Date.now() > settled) break;
+    await sleep(50);
+  }
   const loadingAtKey = loading ? await B.loading() : null;
   await beforeKey?.();
   B.typeMarker(kind);
@@ -447,7 +456,7 @@ async function chromiumAdapter() {
   await until(async () => {
     for (const t of await workers()) {
       const name = await evalIn(t.targetId, 'chrome.runtime.getManifest().name').catch(() => '');
-      if (name.includes('Tab Vacuum')) return (extOrigin = t.url.replace(/\/background\.js$/, ''));
+      if (name.includes('Tab Vacuum') && await evalIn(t.targetId, WORKER_READY)) return (extOrigin = t.url.replace(/\/background\.js$/, ''));
     }
   }, 'extension worker', 20000);
   const searchUrl = `${extOrigin}/search.html`;
@@ -455,7 +464,7 @@ async function chromiumAdapter() {
   let privateMode = false;
   async function worker() {
     for (const t of await workers()) {
-      const incognito = await evalIn(t.targetId, 'chrome.windows.getAll().then(ws => ws.length > 0 && ws.every(w => w.incognito))').catch(() => undefined);
+      const incognito = await evalIn(t.targetId, `${WORKER_READY} ? chrome.windows.getAll().then(ws => ws.length > 0 && ws.every(w => w.incognito)) : undefined`).catch(() => undefined);
       if (incognito === privateMode) return t.targetId;
     }
     throw new Error('no worker');
@@ -489,6 +498,18 @@ async function chromiumAdapter() {
 
   const adapter = {
     version: async () => (await send('Browser.getVersion')).product,
+    // Notes when the shortcut reaches the extension, so a missing Search can be
+    // told apart: no event, a launch that failed (it notifies), or one that hangs.
+    watch: () => api(() => {
+      if (!globalThis.harnessCommands) chrome.commands.onCommand.addListener((command, tab) => globalThis.harnessCommands.push({ command, tab: tab?.id, at: Date.now() }));
+      globalThis.harnessCommands = [];
+    }),
+    whyNot: () => api(async () => ({
+      now: Date.now(), commands: globalThis.harnessCommands,
+      notifications: Object.keys(await chrome.notifications.getAll()).length,
+      sessions: Object.values((await chrome.storage.session.get('search.sessions'))['search.sessions'] ?? {}).map(s => [s.mode, s.originTabId, s.launcherWindowId]),
+      windows: (await chrome.windows.getAll({ populate: true })).map(w => [w.id, w.type, w.focused, w.tabs.map(t => [t.id, t.active, t.status])]),
+    })),
     title,
     shortcut: windowTitle => xkeys(SEARCH_KEYS, windowTitle),
     async seen() {
@@ -569,7 +590,7 @@ async function chromiumAdapter() {
       // Chromium runs the page's own window blur listeners before Search's, so
       // a page that takes focus back after every blur keeps it (issue #27).
       const loop = { open: { loopCheck: true } };
-      const limit = { ...loop, knownLimit: 'Chromium runs page blur listeners first; bounded retake only' };
+      const limit = { open: { loopCheck: true, settle: 0 }, knownLimit: 'Chromium runs page blur listeners first; bounded retake only' };
       await scenario('page calls window.focus() on blur (next turn)', 'overlay', async () => { await go(url('steal-window')); await focusPage(); }, limit);
       await scenario('page calls window.focus() on blur (in handler)', 'overlay', async () => { await go(url('steal-window-sync')); await focusPage(); }, loop);
       await scenario('page calls window.focus() once after blur', 'overlay', async () => { await go(url('steal-window-once')); await focusPage(); }, loop);

@@ -8,7 +8,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { startDisplay } from './test-display.mjs';
 import { inspectPopup, SEARCH_KEYS } from './test-popup-fixture.mjs';
-import { BACKGROUND, TITLES, startSite, outputDir, checker, until, sleep, nativeKeys as sendKeys, nativeHold, nativeSequence, captureDisplay, recorder, paletteContrast, nativeClick } from './test-browser-fixtures.mjs';
+import { BACKGROUND, TITLES, startSite, outputDir, checker, until, sleep, nativeKeys as sendKeys, nativeHold, nativeSequence, captureDisplay, recorder, paletteContrast, nativeClick, WORKER_READY } from './test-browser-fixtures.mjs';
 import { runTabCycle, runSearchClosing } from './test-search-closing.mjs';
 
 // X window titles can show a fallback URL, launch token included, when its page
@@ -49,6 +49,7 @@ try {
   });
   // Reassigned when the acceptance checks reload or stop the service worker.
   let worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  await until(() => worker.evaluate(WORKER_READY), 'extension worker started');
   const extOrigin = worker.url().replace(/\/background\.js$/, '');
   const searchUrl = `${extOrigin}/search.html`;
   const page = context.pages()[0];
@@ -163,6 +164,7 @@ try {
     const extPage = await context.newPage();
     await extPage.goto(`${extOrigin}/options.html`).catch(() => {});
     await until(() => (worker = context.serviceWorkers().find(w => w !== previousWorker && w.url().startsWith(extOrigin))), 'reloaded worker', 15000);
+    await until(() => worker.evaluate(WORKER_READY), 'reloaded worker started');
     if (!extPage.url().startsWith(extOrigin)) await extPage.goto(`${extOrigin}/options.html`);
     await manager.close();
     return extPage;
