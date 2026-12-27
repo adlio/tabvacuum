@@ -10,30 +10,32 @@ and the auto-generated GitHub release notes for each tag.
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-25
+
 ### Added
 - **Firefox shortcut conflict warnings:** Recording a keyboard shortcut in
   Settings now warns if the key combination is already bound to another Tab
-  Vacuum command instead of silently overwriting or failing.
+  Vacuum command instead of silently overwriting or failing ([#44]).
 
 ### Changed
 - **Undo** in the toolbar menu now names what will be reopened (duplicates,
-  blank tabs, stale tabs, or tabs closed from Search).
+  blank tabs, stale tabs, or tabs closed from Search) ([#43]).
 - **One-off sorts** from the toolbar menu or right-click menu no longer
-  overwrite your **Default sort order** in Settings.
+  overwrite your **Default sort order** in Settings ([#43]).
 
 ### Fixed
 - **Private-window session hygiene:** Pinned Search filters and Duplicate
   prevention state in private windows now stay in incognito-only Cache storage
   on Chrome and are cleared automatically when the last private window closes
-  on Firefox.
+  on Firefox ([#44]).
 - **Most visited** and **Frequent & recent** sorting now use a fast exact-URL
   history search first and fall back to `history.getVisits()` only when needed,
-  avoiding per-URL timeouts on heavily visited pages.
+  avoiding per-URL timeouts on heavily visited pages ([#43]).
 - **Undo** on Chrome now notes when rebuilt tab groups could not keep their
   names and colors because optional tab group access is not enabled, matching
-  **Merge windows** and updated copy in Settings.
+  **Merge windows** and updated copy in Settings ([#43], [#44]).
 - Updated duplicate-prevention notices and the **Ask before switching** prompt
-  to point to **Settings → Duplicate Tabs**.
+  to point to **Settings → Duplicate Tabs** ([#44]).
 
 ## [0.12.0] - 2026-12-25
 
@@ -373,7 +375,8 @@ and the auto-generated GitHub release notes for each tag.
   sort-tabs actions; frecency sort; ES-module background script; and the
   packaging scripts for Firefox and Chrome builds.
 
-[Unreleased]: https://github.com/adlio/tabvacuum/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/adlio/tabvacuum/compare/v0.12.1...HEAD
+[0.12.1]: https://github.com/adlio/tabvacuum/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/adlio/tabvacuum/compare/v0.11.2...v0.12.0
 [0.11.2]: https://github.com/adlio/tabvacuum/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/adlio/tabvacuum/compare/v0.11.0...v0.11.1
@@ -394,6 +397,8 @@ and the auto-generated GitHub release notes for each tag.
 [0.3.1]: https://github.com/adlio/tabvacuum/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/adlio/tabvacuum/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/adlio/tabvacuum/releases/tag/v0.2.0
+[#44]: https://github.com/adlio/tabvacuum/pull/44
+[#43]: https://github.com/adlio/tabvacuum/pull/43
 [#41]: https://github.com/adlio/tabvacuum/pull/41
 [#39]: https://github.com/adlio/tabvacuum/pull/39
 [#37]: https://github.com/adlio/tabvacuum/pull/37
