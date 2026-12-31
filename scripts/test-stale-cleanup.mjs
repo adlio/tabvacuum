@@ -458,8 +458,9 @@ async function chromiumAdapter() {
       capture('context-menu', 'Native toolbar-button context menu');
       // Menu order is the registration order in background.js: the disabled
       // extension-name header, then Close Duplicate Tabs, Merge All Windows,
-      // Sort Tabs, Review Stale Tabs…. Only that item opens the stale controls.
-      for (let i = 0; i < 4; i++) { nativeKeys(env, ['Down']); await sleep(150); }
+      // Group Tabs by Site, Sort Tabs, Clean Up Tabs. Right opens that submenu on its
+      // first item, Review Stale Tabs…. Only that item opens the stale controls.
+      for (const key of ['Down', 'Down', 'Down', 'Down', 'Down', 'Right']) { nativeKeys(env, [key]); await sleep(150); }
       await sleep(300);
       capture('context-menu-stale-highlighted', 'Native context menu with Review Stale Tabs… highlighted');
       nativeKeys(env, ['Return']);
