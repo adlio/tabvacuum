@@ -58,6 +58,9 @@ To change a shortcut, open Chrome's Extensions page and choose Keyboard shortcut
 Support link (both stores)
 https://github.com/adlio/tabvacuum/issues
 
+Release notes (0.13.0)
+Group tabs by site puts the current window's loose tabs into named tab groups, one for each site. Choose it in the toolbar menu or the right-click menu. Subdomains count as separate sites, and www. is ignored. Pinned tabs, tabs already in a group and sites with a single tab stay as they are, but a tab joins a group already named after its site. Chrome asks for tab group access the first time; Firefox needs version 139 or later. A new sort, Site, then title, keeps each site's tabs together in title order, and can be your Default sort order. In Chrome's right-click menu, Review Stale Tabs and Close Blank Tabs are now under Clean Up Tabs. No new permissions.
+
 Release notes (0.12.1)
 Undo in the toolbar menu now says what it will reopen (duplicates, blank tabs, stale tabs, or tabs closed from Search), and on Chrome notes when rebuilt tab groups need optional tab group access enabled in Settings. One-off sorts from the toolbar or right-click menu no longer overwrite your Default sort order, and Most visited / Frequent & recent sorting now uses a faster exact-URL lookup so heavily visited pages do not time out. Private-window pinned Search filters and duplicate-prevention state now stay strictly inside the private session and clear when all private windows close. On Firefox, recording a shortcut in Settings now warns if it conflicts with another Tab Vacuum shortcut. No new permissions.
 
