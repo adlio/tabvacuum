@@ -10,6 +10,8 @@ and the auto-generated GitHub release notes for each tag.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-31
+
 ### Added
 - **Group tabs by site** puts the current window's loose tabs into the browser's own
   tab groups, one per site and named after it. Subdomains are separate sites, and
@@ -390,7 +392,8 @@ and the auto-generated GitHub release notes for each tag.
   sort-tabs actions; frecency sort; ES-module background script; and the
   packaging scripts for Firefox and Chrome builds.
 
-[Unreleased]: https://github.com/adlio/tabvacuum/compare/v0.12.1...HEAD
+[Unreleased]: https://github.com/adlio/tabvacuum/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/adlio/tabvacuum/compare/v0.12.1...v0.13.0
 [0.12.1]: https://github.com/adlio/tabvacuum/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/adlio/tabvacuum/compare/v0.11.2...v0.12.0
 [0.11.2]: https://github.com/adlio/tabvacuum/compare/v0.11.1...v0.11.2
