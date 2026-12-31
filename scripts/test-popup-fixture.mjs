@@ -34,7 +34,7 @@ export function inspectPopup() {
     shortcut: [...shortcut.querySelectorAll('kbd')].map(cap => cap.textContent),
     shortcutLabel: shortcut.getAttribute('aria-label'),
     noOverflow: document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('button')].filter(visible).every(el => el.scrollWidth <= el.clientWidth),
-    sort: expanded && $('sort-options').hidden && $('btn-sort').getAttribute('aria-expanded') === 'false' && sortCount === 7,
+    sort: expanded && $('sort-options').hidden && $('btn-sort').getAttribute('aria-expanded') === 'false' && sortCount === 9,
     // The live region is the status copy; the spinner and Close button sit outside it.
     status: (() => {
       const live = $('status').querySelector('.status-copy');

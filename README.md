@@ -11,7 +11,7 @@ Aaron's Tab Vacuum (ATV) is a browser extension for power-user tab management. F
 - **Close duplicate tabs** — find tabs that share a URL and close the extras, across every window (with a live count badge in the toolbar menu).
 - **Prevent duplicate tabs** (opt-in) — stop a duplicate from opening in the first place: switch straight to the tab that's already open, or ask before switching.
 - **Merge all windows** — pull every tab into your current window while preserving tab groups. In Chrome, keeping group names and colors needs tab group access, which you allow in Settings.
-- **Sort tabs** — by domain-normalized URL (grouping `http`/`https`, case, and `www.` together), title, last accessed, visit count, or Frequent & recent (visit frequency combined with recency), in either direction, while keeping tab groups contiguous.
+- **Sort tabs** — by site then title (keeping a domain's subdomains together), domain-normalized URL (grouping `http`/`https`, case, and `www.` together), title, last accessed, visit count, or Frequent & recent (visit frequency combined with recency), in either direction, while keeping tab groups contiguous.
 - **Close stale tabs** — review tabs you haven't touched in a while and close them, or opt in to automatic hourly cleanup.
 - **Close blank tabs** — clear out new-tab pages, welcome pages, and search engine homepages (with a live count badge in the toolbar menu).
 - **Undo last close** — reopen the tabs ATV just closed, back where they were, in one click.

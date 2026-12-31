@@ -10,6 +10,11 @@ and the auto-generated GitHub release notes for each tag.
 
 ## [Unreleased]
 
+### Added
+- **Sort by site, then title:** tabs from one site sort by title instead of
+  address, and subdomains of the same domain stay next to each other. It is in
+  the toolbar and right-click menus, and can be your **Default sort order**.
+
 ## [0.12.1] - 2026-12-25
 
 ### Added

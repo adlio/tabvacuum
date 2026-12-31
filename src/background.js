@@ -489,6 +489,7 @@ function createContextMenus(menus) {
   menus.create({ id: 'tv-dupes', title: 'Close Duplicate Tabs', contexts: tabContext });
   menus.create({ id: 'tv-merge', title: 'Merge All Windows', contexts: tabContext });
   menus.create({ id: 'tv-sort', title: 'Sort Tabs', contexts: tabContext });
+  menus.create({ id: 'tv-sort-site', parentId: 'tv-sort', title: 'by Site, Then Title', contexts: tabContext });
   menus.create({ id: 'tv-sort-url', parentId: 'tv-sort', title: 'by URL', contexts: tabContext });
   menus.create({ id: 'tv-sort-title', parentId: 'tv-sort', title: 'by Title', contexts: tabContext });
   menus.create({ id: 'tv-sort-last', parentId: 'tv-sort', title: 'by Last Accessed', contexts: tabContext });
@@ -520,6 +521,7 @@ browser.contextMenus.onClicked.addListener(async (info, tab) => {
   const menuActions = {
     'tv-dupes': () => closeDuplicates(tab),
     'tv-merge': mergeWindows,
+    'tv-sort-site': () => sortTabs('site', 'asc'),
     'tv-sort-url': () => sortTabs('url', 'asc'),
     'tv-sort-title': () => sortTabs('title', 'asc'),
     'tv-sort-last': () => sortTabs('lastAccessed', 'desc'),
