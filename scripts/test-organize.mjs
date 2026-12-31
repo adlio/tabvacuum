@@ -1,4 +1,4 @@
-// Real-browser checks for Merge windows, history-based sorting, opening a history
+// Real-browser checks for Merge windows, Group tabs by site, history-based sorting, opening a history
 // result and Undo, against the built extension. Unit tests mock the browser APIs,
 // so they cannot notice a missing manifest permission or how each browser's
 // history search ranks pages.
@@ -54,6 +54,7 @@ try {
     await mergeGroups({ allowed: BROWSER === 'firefox' });
     await undoClose();
     await undoGroup();
+    if (BROWSER === 'firefox') await groupBySite();
   });
   if (BROWSER === 'chromium') {
     const granted = path.join(work, 'granted');
@@ -66,6 +67,7 @@ try {
     await session(granted, async () => {
       await mergeGroups({ allowed: true });
       await undoGroup();
+      await groupBySite();
     });
   }
 } finally {
@@ -150,6 +152,51 @@ async function mergeGroups({ allowed }) {
   } else {
     check(after.length === 1 && /allow tab group access in Settings/.test(reply.message), 'merge without access keeps the group and says how to keep names', { reply, after });
   }
+}
+
+// Loose tabs are grouped by hostname in the given window only; pinned tabs, single
+// tabs and groups under other names stay as they are. Every *.localhost name is loopback.
+async function groupBySite() {
+  if (!await B.observer('return Boolean(api.tabs.group && api.tabGroups);')) {
+    const { error } = await B.send({ command: 'groupTabs' });
+    check(/does not support tab groups/.test(error), 'group by site: refused without tab groups', error);
+    return;
+  }
+  const page = (host, slug) => `${base.replace('127.0.0.1', host)}/${slug}`;
+  const windowId = await B.observer(`
+    const win = await api.windows.create({ url: args });
+    const tabs = (await api.tabs.query({ windowId: win.id })).sort((a, b) => a.index - b.index);
+    await api.tabs.update(tabs[0].id, { pinned: true });
+    const group = async (indexes, title) => api.tabGroups.update(
+      await api.tabs.group({ tabIds: indexes.map(i => tabs[i].id), createProperties: { windowId: win.id } }), { title });
+    await group([6], 'Mine');
+    await group([7], 'old.localhost');
+    for (let i = 0; i < 100; i++) {
+      if ((await api.tabs.query({ windowId: win.id })).every(t => t.status === 'complete')) return win.id;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    throw new Error('Tabs did not load.');`, [
+    page('docs.localhost', 'pinned'), page('docs.localhost', '1'), page('mail.localhost', '1'), page('www.docs.localhost', '2'),
+    page('solo.localhost', '1'), page('mail.localhost', '2'), page('docs.localhost', 'mine'), page('old.localhost', '1'), page('old.localhost', '2'),
+  ]);
+  const read = () => B.observer(`const titles = new Map((await api.tabGroups.query({ windowId: args })).map(g => [g.id, g.title]));
+    return Object.fromEntries((await api.tabs.query({ windowId: args })).map(t => [new URL(t.url).hostname + new URL(t.url).pathname, titles.get(t.groupId) ?? null]));`, windowId);
+  const outside = () => B.observer(`return (await api.tabs.query({})).filter(t => t.windowId !== args).map(t => [t.id, t.groupId]).sort((a, b) => a[0] - b[0]);`, windowId);
+  const others = await outside();
+  const expected = {
+    'docs.localhost/pinned': null, 'docs.localhost/1': 'docs.localhost', 'www.docs.localhost/2': 'docs.localhost',
+    'mail.localhost/1': 'mail.localhost', 'mail.localhost/2': 'mail.localhost', 'solo.localhost/1': null,
+    'docs.localhost/mine': 'Mine', 'old.localhost/1': 'old.localhost', 'old.localhost/2': 'old.localhost',
+  };
+  const matches = found => Object.keys(found).length === 9 && Object.entries(expected).every(([key, title]) => found[key] === title);
+  const reply = await B.send({ command: 'groupTabs', windowId });
+  const found = await read();
+  check(matches(found), 'group by site: one named group per hostname; pinned, single and grouped tabs stay', { reply, found });
+  check(reply.message === 'Grouped 5 tabs by site (3 groups)', 'group by site: reports what it grouped', reply);
+  const again = await B.send({ command: 'groupTabs', windowId });
+  check(again.message === 'No tabs to group by site' && matches(await read()), 'group by site: running it again changes nothing', again);
+  check(JSON.stringify(await outside()) === JSON.stringify(others), 'group by site: other windows are untouched');
+  await B.observer('await api.windows.remove(args);', windowId);
 }
 
 // Undo puts closed tabs back in place, in their group, from each entry point.

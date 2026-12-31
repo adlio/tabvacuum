@@ -59,7 +59,7 @@ and publishes to both stores.
 | `activeTab`, `scripting` | Inject the Search overlay into the page Search opens over (R11), and read loaded pages for Contents (R12.5) |
 | `alarms` | Scheduled stale-tab cleanup (R4, 0.6.0) |
 | `browserSettings` (Firefox only) | Toggle native vertical tabs (R13) |
-| `tabGroups` (required in Firefox, optional in Chrome) | Keep group names and colors when merging windows, and match group names in Search. Firefox shows no prompt for it. Chrome warns "View and manage your tab groups", and a new required warning disables an installed extension until the user accepts, so there it is requested from Settings; without it, Merge windows says names and colors were not kept |
+| `tabGroups` (required in Firefox, optional in Chrome) | Name groups made by Group tabs by site (R17), keep group names and colors when merging windows, and match group names in Search. Firefox shows no prompt for it. Chrome warns "View and manage your tab groups", and a new required warning disables an installed extension until the user accepts, so there it is requested from Settings or the first time Group tabs by site is used; without it, Merge windows says names and colors were not kept |
 | optional `http://*/*`, `https://*/*` | Contents: read text of already-loaded pages, requested from Settings only (R12.4) |
 | optional `bookmarks` | Bookmarks source (R15). Optional, so an update shows no new warning and Chrome never disables the extension; requested on first use (R15.8). The browser's prompt says "Read and change your bookmarks" (Chrome) or "Read and modify bookmarks" (Firefox), since neither offers read-only access; Search only reads them |
 
@@ -232,6 +232,25 @@ Not covered by the probe and left to real-browser acceptance tests: native Dupli
 Real-browser findings: in both Firefox 161 and Chromium 145 the original page entry before the prompt is not reachable with Back (Firefox reports `canGoBack: false`; Chromium's `tabs.goBack` fails with "Cannot find a next page in history"), because both skip an entry the user never interacted with. Pressing Back on the prompt therefore does nothing; the prompt stays usable. `tabs.goBack` from the extension still worked in Firefox. The service therefore restores a page (open copy closed, or a prompt with no entry) with `tabs.goBack`, then `tabs.goForward`, then `tabs.update(url)` when the URL is known; a restored prompt with nothing to restore says so on the page.
 
 Harness rows A1-A10 (`scripts/test-dupes.mjs`) cover the prompt, Enter to switch, Keep both and Back afterwards, Back on the prompt, the open copy closing, Ctrl+W then Ctrl+Shift+T on a prompt, opened-from-match, a bulk open, a private window, and Firefox containers.
+
+## Group tabs by site (R17)
+
+`core.planSiteGroups()` takes a window's tabs and groups and returns the groups to create
+or join; `background.js` carries them out one at a time, so a tab that closes meanwhile
+costs only its own group.
+
+In Chrome the background, not the popup, calls `permissions.request`. Chrome's prompt
+closes the popup, so code waiting there would never run. The click still counts, because
+Chrome carries it along with the popup's message and the context-menu event, as long as
+nothing is awaited first. Checked with native clicks in Chromium 159.
+
+The command needs both `tabs.group` (Firefox 138) and `tabGroups` (Firefox 139) to name a
+group, so `supportsTabGroups()` hides it from both menus when either is missing. Context
+menus are created again after a browser update, so it appears once Firefox is new enough.
+
+Chrome shows at most six top-level items on the toolbar icon and drops the rest without an
+error. Stale and blank cleanup therefore share a **Clean Up Tabs** submenu there. Firefox
+has no such limit and keeps them flat.
 
 ## Undo closing tabs (R16)
 

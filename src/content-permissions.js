@@ -58,7 +58,7 @@ const TAB_GROUPS = {
     allowed: 'Tab group access allowed.',
     denied: 'Tab group access was not allowed.',
     failed: 'Could not request tab group access.',
-    confirm: 'Remove tab group access? Merge windows and Undo will stop keeping group names and colors, and Search will stop matching group names.',
+    confirm: 'Remove tab group access? Merge windows and Undo will stop keeping group names and colors, Search will stop matching group names, and Group tabs by site will ask for access again.',
     removed: 'Tab group access removed.',
     notRemoved: 'Tab group access was not removed.',
     removeFailed: 'Could not remove tab group access.',

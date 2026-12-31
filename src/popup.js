@@ -5,11 +5,12 @@ import {
   NO_REPLY, createLatest, createStaleController, describeMain, describeManual, domainOf,
   formatViewedAgo, setGate, setText, tabCount,
 } from './stale-ui.js';
-import { errorText } from './utils.js';
+import { errorText, lacksGroupAccess, supportsTabGroups } from './utils.js';
 
 const ACTIONS = {
   closeDuplicates: { busy: 'Closing duplicate tabs...', failed: 'Could not close duplicate tabs' },
   mergeWindows: { busy: 'Merging windows...', failed: 'Could not merge windows' },
+  groupTabs: { busy: 'Grouping tabs by site...', failed: 'Could not group tabs' },
   closeStalePreview: { busy: 'Closing stale tabs...', failed: 'Could not close stale tabs' },
   closeBlankTabs: { busy: 'Closing blank tabs...', failed: 'Could not close blank tabs' },
   undoClose: { busy: 'Reopening tabs...', failed: 'Could not reopen tabs' },
@@ -27,6 +28,7 @@ const SORT_LABELS = {
 // Sorts that look up every tab in history can take a while (R3).
 const HISTORY_SORTS = new Set(['visitCount', 'frecency']);
 const HISTORY_DETAIL = 'Reading browsing history. Press Esc to dismiss.';
+const GROUP_ACCESS_DETAIL = 'Allow tab group access if your browser asks, so each group can show its site name.';
 const EVENT_DEBOUNCE_MS = 300;
 
 export function startPopup({ document, window, browser, locale }) {
@@ -34,7 +36,7 @@ export function startPopup({ document, window, browser, locale }) {
   const main = document.querySelector('main');
   const sortOptions = $('sort-options');
   const actionButtons = [
-    $('btn-search'), $('btn-merge'), $('btn-sort'), $('btn-dupes'), $('btn-stale'), $('btn-blank'), $('btn-undo'),
+    $('btn-search'), $('btn-merge'), $('btn-group'), $('btn-sort'), $('btn-dupes'), $('btn-stale'), $('btn-blank'), $('btn-undo'),
     ...sortOptions.querySelectorAll('button'), $('stale-review'), $('stale-close'),
   ];
   const status = { box: $('status'), spinner: $('status-spinner'), title: $('status-title'), detail: $('status-detail'), close: $('status-close'), review: $('status-review') };
@@ -143,6 +145,11 @@ export function startPopup({ document, window, browser, locale }) {
   bind('btn-dupes', 'closeDuplicates', { title: ACTIONS.closeDuplicates.busy });
   bind('btn-merge', 'mergeWindows', { title: ACTIONS.mergeWindows.busy });
   bind('btn-blank', 'closeBlankTabs', { title: ACTIONS.closeBlankTabs.busy });
+  $('group-row').hidden = !supportsTabGroups(browser);
+  // The background asks for access, because Chrome may close this menu when its prompt opens.
+  $('btn-group').addEventListener('click', () => run($('btn-group'), 'groupTabs', stale.windowId == null ? {} : { windowId: stale.windowId }, {
+    title: ACTIONS.groupTabs.busy, detail: lacksGroupAccess(browser) ? GROUP_ACCESS_DETAIL : '',
+  }));
   $('btn-undo').addEventListener('click', () => {
     if (!undoId) return;
     run($('btn-undo'), 'undoClose', { windowId: stale.windowId, batchId: undoId }, { title: ACTIONS.undoClose.busy });

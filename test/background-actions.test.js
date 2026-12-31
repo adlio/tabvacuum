@@ -902,3 +902,85 @@ describe('undo from the notification', () => {
     expect(api.tabs.create).toHaveBeenCalledWith({ windowId: 1, index: 2, url: 'https://a.example/', active: false });
   });
 });
+
+describe('group tabs by site (R17)', () => {
+  const optional = () => ({ optional_permissions: ['bookmarks', 'tabGroups'] });
+  const groupsApi = (existing = []) => ({ query: vi.fn(async () => existing), update: vi.fn(async () => {}) });
+  const site = (id, host) => ({ id, windowId: 1, url: `https://${host}/${id}`, pinned: false, groupId: -1 });
+
+  beforeEach(() => {
+    let next = 70;
+    api.tabs.group = vi.fn(async ({ groupId }) => groupId ?? next++);
+  });
+
+  it('creates and names one group per site in the menu\'s window, and joins a matching one', async () => {
+    api.tabGroups = groupsApi([{ id: 5, title: 'b.example' }]);
+    api.tabs.query.mockResolvedValue([site(1, 'a.example'), site(2, 'b.example'), site(3, 'www.a.example')]);
+    const { message } = await send({ command: 'groupTabs', windowId: 1 }).replied;
+    expect(api.tabs.query).toHaveBeenLastCalledWith({ windowId: 1 });
+    expect(api.tabGroups.query).toHaveBeenCalledWith({ windowId: 1 });
+    expect(api.tabs.group.mock.calls).toEqual([
+      [{ tabIds: [1, 3], createProperties: { windowId: 1 } }],
+      [{ groupId: 5, tabIds: [2] }],
+    ]);
+    expect(api.tabGroups.update.mock.calls).toEqual([[70, { title: 'a.example' }]]);
+    expect(message).toBe('Grouped 3 tabs by site (2 groups)');
+    expect(messages()).toEqual([message]);
+  });
+
+  it.each([
+    ['the toolbar menu', () => send({ command: 'groupTabs', windowId: 1 }).replied],
+    ['the right-click menu', () => listeners.menu({ menuItemId: 'tv-group' }, { id: 1, windowId: 1 })],
+  ])('asks for access before any await from %s, then groups', async (_, start) => {
+    api.runtime.getManifest = optional;
+    api.permissions = { request: vi.fn(async () => { api.tabGroups = groupsApi(); return true; }) };
+    const done = start();
+    expect(api.permissions.request).toHaveBeenCalledWith({ permissions: ['tabGroups'] }); // Still inside the click.
+    await done;
+    expect(messages()).toEqual(['Grouped 2 tabs by site (1 group)']);
+    api.permissions.request.mockClear();
+    await start();
+    expect(api.permissions.request).not.toHaveBeenCalled();
+  });
+
+  it('changes nothing when access is refused', async () => {
+    api.runtime.getManifest = optional;
+    api.permissions = { request: vi.fn(async () => false) };
+    expect((await send({ command: 'groupTabs' }).replied).error).toMatch(/access was not allowed/);
+    expect(api.tabs.group).not.toHaveBeenCalled();
+  });
+
+  it('groups the rest when one site fails, and reports an error when all do', async () => {
+    api.tabGroups = groupsApi();
+    api.tabs.query.mockResolvedValue([site(1, 'a.example'), site(2, 'a.example'), site(3, 'b.example'), site(4, 'b.example')]);
+    api.tabs.group.mockRejectedValueOnce(new Error('No tab with id: 1'));
+    expect((await send({ command: 'groupTabs' }).replied).message).toBe('Grouped 2 tabs by site (1 group). 1 could not be grouped');
+    api.tabs.group.mockRejectedValue(new Error('No tab with id: 1'));
+    expect((await send({ command: 'groupTabs' }).replied).error).toBe('No tab with id: 1');
+  });
+
+  it('is left out of the right-click menu in browsers without tab groups', () => {
+    const ids = () => api.contextMenus.create.mock.calls.map(([item]) => item.id);
+    listeners.installed({ reason: 'browser_update' });
+    expect(ids()).not.toContain('tv-group');
+    api.contextMenus.create.mockClear();
+    api.tabGroups = groupsApi();
+    listeners.installed({ reason: 'browser_update' });
+    expect(ids().slice(1, 4)).toEqual(['tv-merge', 'tv-group', 'tv-sort']);
+  });
+
+  it('stays within the six top-level items Chrome shows', async () => {
+    vi.resetModules();
+    api = fakeBrowser();
+    api.runtime.getURL = path => `chrome-extension://abc/${path}`;
+    api.runtime.getManifest = optional;
+    api.tabs.group = vi.fn();
+    globalThis.browser = api;
+    await import('../src/background.js');
+    listeners.installed({ reason: 'update' });
+    const items = api.contextMenus.create.mock.calls.map(([item]) => item);
+    expect(items.filter(item => !item.parentId).map(item => item.id))
+      .toEqual(['tv-dupes', 'tv-merge', 'tv-group', 'tv-sort', 'tv-cleanup', 'tv-undo']);
+    expect(items.filter(item => item.parentId === 'tv-cleanup').map(item => item.id)).toEqual(['tv-stale', 'tv-blank']);
+  });
+});

@@ -32,8 +32,8 @@ npm run lint           # ESLint, then build and web-ext lint
 | `npm run test:focus:firefox` / `npm run test:focus:chromium` | where Search opens and whether its query really has keyboard focus: address bar, find bar, restored address-bar focus, loading pages, pages that call `window.focus()`, protected pages, private windows, reopening. Native keys only; the query is never focused by the test. Pass the opens per scenario as an argument (default 5) |
 | `npm run test:stale:firefox` / `npm run test:stale:chromium` | stale-tab review and automatic cleanup |
 | `npm run test:age:chromium` | Chromium last-activated age tracking and the restart-safety journal |
-| `npm run test:feedback:firefox` / `npm run test:feedback:chromium` | toolbar action feedback and the period search shortcut |
-| `npm run test:organize:firefox` / `npm run test:organize:chromium` | Merge windows keeps group names and colors, history sorts count the right page, Search opens a page with many newer ones under its address, and Undo puts closed tabs back. Headless; needs no Xvfb |
+| `npm run test:feedback:firefox` / `npm run test:feedback:chromium` | toolbar action feedback, the period search shortcut, and Chrome's tab group access prompt |
+| `npm run test:organize:firefox` / `npm run test:organize:chromium` | Merge windows keeps group names and colors, Group tabs by site makes the right groups, history sorts count the right page, Search opens a page with many newer ones under its address, and Undo puts closed tabs back. Headless; needs no Xvfb |
 | `npm run test:dupes:firefox` / `npm run test:dupes:chromium` | duplicate-tab prevention: Switch mode, Ask first, the never-list, and the bulk/restore heuristics |
 
 `npm run test:firefox` and `npm run test:chromium` keep their previous meaning: build, then run that browser's search suite. Narrow a search suite further by passing a flag, e.g. `npm run test:search:firefox -- --acceptance-only` (also `--closing-only` and `--expanded-only`).

@@ -2,8 +2,11 @@
 import './polyfill.js';
 import {
   findDuplicates, planMerge, planSort, findBlankTabs, computeFrecency, validateGeneralSettings,
+  planSiteGroups, siteGroupsMessage,
 } from './core.js';
-import { DAY_MS, GROUP_ACCESS_HINT, errorText, isWebUrl, lacksGroupAccess, mapLimit, withTimeout } from './utils.js';
+import {
+  DAY_MS, GROUP_ACCESS_HINT, TAB_GROUP_PERMISSION, errorText, isWebUrl, lacksGroupAccess, mapLimit, supportsTabGroups, withTimeout,
+} from './utils.js';
 
 import { createSearchService } from './search-service.js';
 import { normalizeDefaultSources } from './search-sources-core.js';
@@ -380,6 +383,41 @@ async function sortTabs(criteria, direction) {
   return { message };
 }
 
+// Puts loose tabs into the browser's own groups, one per site (R17). Chrome asks
+// for tab group access the first time. That request must stay ahead of every
+// await: it needs the user's click, which the popup's message carries here.
+async function groupTabsBySite(windowId) {
+  if (!supportsTabGroups(browser)) throw new Error('This browser version does not support tab groups.');
+  if (lacksGroupAccess(browser) && !await browser.permissions.request({ permissions: [...TAB_GROUP_PERMISSION.permissions] })) {
+    throw new Error('Tab group access was not allowed. It is needed to name each group.');
+  }
+  const scope = Number.isSafeInteger(windowId) ? { windowId } : { currentWindow: true };
+  const tabs = await browser.tabs.query(scope);
+  if (!tabs.length) return { message: siteGroupsMessage([]) };
+  const target = tabs[0].windowId;
+  const planned = planSiteGroups(tabs, await browser.tabGroups.query({ windowId: target }));
+
+  const done = [];
+  let failure;
+  for (const { site, tabIds, groupId } of planned) {
+    try {
+      if (groupId !== undefined) {
+        await browser.tabs.group({ groupId, tabIds });
+      } else {
+        const created = await browser.tabs.group({ tabIds, createProperties: { windowId: target } });
+        await browser.tabGroups.update(created, { title: site });
+      }
+      done.push({ site, tabIds });
+    } catch (err) {
+      // A tab can close, or a group vanish, while this runs. Group the rest.
+      failure ??= err;
+    }
+  }
+  if (failure && !done.length) throw failure;
+  const missed = planned.length - done.length;
+  return { message: `${siteGroupsMessage(done)}${missed ? `. ${missed} could not be grouped` : ''}` };
+}
+
 const closeBlankTabs = tab => closeMatchingTabs(findBlankTabs, tab, 'blanks');
 
 async function windowIncognito(windowId) {
@@ -462,6 +500,7 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     launchSearch: () => openSearch(),
     closeDuplicates: () => runAction(() => closeDuplicates()),
     mergeWindows: () => runAction(mergeWindows),
+    groupTabs: () => runAction(() => groupTabsBySite(message.windowId)),
     closeBlankTabs: () => runAction(() => closeBlankTabs()),
     undoClose: () => runAction(() => undoClose({ windowId: message.windowId, batchId: message.batchId })),
     getSettings,
@@ -485,17 +524,21 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 function createContextMenus(menus) {
-  const tabContext = browser.runtime.getURL('').startsWith('moz-extension:') ? ['tab'] : ['action'];
+  const tabContext = isFirefox ? ['tab'] : ['action'];
   menus.create({ id: 'tv-dupes', title: 'Close Duplicate Tabs', contexts: tabContext });
   menus.create({ id: 'tv-merge', title: 'Merge All Windows', contexts: tabContext });
+  if (supportsTabGroups(browser)) menus.create({ id: 'tv-group', title: 'Group Tabs by Site', contexts: tabContext });
   menus.create({ id: 'tv-sort', title: 'Sort Tabs', contexts: tabContext });
   menus.create({ id: 'tv-sort-url', parentId: 'tv-sort', title: 'by URL', contexts: tabContext });
   menus.create({ id: 'tv-sort-title', parentId: 'tv-sort', title: 'by Title', contexts: tabContext });
   menus.create({ id: 'tv-sort-last', parentId: 'tv-sort', title: 'by Last Accessed', contexts: tabContext });
   menus.create({ id: 'tv-sort-visit', parentId: 'tv-sort', title: 'by Visit Count', contexts: tabContext });
   menus.create({ id: 'tv-sort-frecency', parentId: 'tv-sort', title: 'by Frecency', contexts: tabContext });
-  menus.create({ id: 'tv-stale', title: 'Review Stale Tabs…', contexts: tabContext });
-  menus.create({ id: 'tv-blank', title: 'Close Blank Tabs', contexts: tabContext });
+  // Chrome shows at most six top-level items on the toolbar icon and silently drops the rest.
+  const cleanup = isFirefox ? {} : { parentId: 'tv-cleanup' };
+  if (!isFirefox) menus.create({ id: 'tv-cleanup', title: 'Clean Up Tabs', contexts: tabContext });
+  menus.create({ id: 'tv-stale', ...cleanup, title: 'Review Stale Tabs…', contexts: tabContext });
+  menus.create({ id: 'tv-blank', ...cleanup, title: 'Close Blank Tabs', contexts: tabContext });
   menus.create({ id: 'tv-undo', title: 'Undo Last Close', contexts: tabContext });
 }
 
@@ -520,6 +563,7 @@ browser.contextMenus.onClicked.addListener(async (info, tab) => {
   const menuActions = {
     'tv-dupes': () => closeDuplicates(tab),
     'tv-merge': mergeWindows,
+    'tv-group': () => groupTabsBySite(tab?.windowId),
     'tv-sort-url': () => sortTabs('url', 'asc'),
     'tv-sort-title': () => sortTabs('title', 'asc'),
     'tv-sort-last': () => sortTabs('lastAccessed', 'desc'),

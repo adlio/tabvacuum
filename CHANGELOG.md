@@ -10,6 +10,18 @@ and the auto-generated GitHub release notes for each tag.
 
 ## [Unreleased]
 
+### Added
+- **Group tabs by site** puts the current window's loose tabs into the browser's own
+  tab groups, one per site and named after it. Subdomains are separate sites, and
+  `www.` is ignored. Pinned tabs, existing groups and sites with a single tab stay as
+  they are, but a tab joins a group already named after its site. It's in the toolbar
+  menu and the right-click menu. Chrome asks for tab group access the first time.
+  Firefox needs version 139 or later.
+
+### Changed
+- In Chrome's right-click menu, **Review Stale Tabs** and **Close Blank Tabs** are now
+  under **Clean Up Tabs**, because Chrome shows at most six items there.
+
 ## [0.12.1] - 2026-12-25
 
 ### Added

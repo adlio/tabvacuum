@@ -1203,3 +1203,33 @@ describe('Undo last close (R16)', () => {
     expect(ui.$('undo-count').textContent).toBe('3');
   });
 });
+
+describe('Group tabs by site (R17)', () => {
+  const groups = { tabs: { group: () => {} }, tabGroups: {} };
+
+  it('is hidden without tab groups and has no "New" label', () => {
+    expect(setup(async () => ({})).$('group-row').hidden).toBe(true);
+    const ui = setup(async () => ({}), groups);
+    expect(ui.$('group-row').hidden).toBe(false);
+    expect(ui.$('btn-group').textContent.trim()).toBe('Group tabs by site');
+  });
+
+  it('sends the command, shows progress and closes', async () => {
+    const ui = setup(async () => ({ message: 'Grouped 5 tabs by site (2 groups)' }), groups);
+    ui.press(ui.$('btn-group'));
+    expect(ui.sendMessage).toHaveBeenCalledWith({ command: 'groupTabs' });
+    expect(ui.status()).toMatchObject({ tone: 'busy', title: 'Grouping tabs by site...', detail: '' });
+    await settle();
+    expect(ui.window.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains the access prompt where Chrome will show one', () => {
+    const ui = setup(() => new Promise(() => {}), {
+      tabs: groups.tabs,
+      runtime: { sendMessage: () => new Promise(() => {}), getManifest: () => ({ optional_permissions: ['tabGroups'] }) },
+    });
+    expect(ui.$('group-row').hidden).toBe(false);
+    ui.press(ui.$('btn-group'));
+    expect(ui.status().detail).toMatch(/Allow tab group access/);
+  });
+});

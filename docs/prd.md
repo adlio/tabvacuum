@@ -79,14 +79,15 @@ tools to tame tab sprawl without leaving the browser.
 
 ### R6 - User Interface
 
-- **R6.1**: **Toolbar popup** — primary UI with a Settings button, Search launch, live non-zero count badges for duplicates and blank tabs, a source-labeled Undo row when available, a sort-criteria submenu for R3, and inline Stale Tabs controls (R4).
-- **R6.2**: **Tab context menu** — right-click any tab to access all actions. Items appear at the top level of the tab context menu (not nested under a submenu). Note: both Firefox and Chrome automatically group an extension's context menu items into a submenu named after the extension when there are more than one. This is browser-enforced and cannot be overridden. The items should be well-organized within this automatic grouping, with a "Sort Tabs" submenu for the sort criteria.
-- **R6.3**: **Keyboard shortcuts** — one shortcut per action, user-remappable in Settings on Firefox or browser shortcut settings on Chrome. Default bindings:
+- **R6.1**: **Toolbar popup** — primary UI with a Settings button, Search launch, live non-zero count badges for duplicates and blank tabs, a source-labeled Undo row when available, Group tabs by site where the browser has tab groups (R17), a sort-criteria submenu for R3, and inline Stale Tabs controls (R4).
+- **R6.2**: **Tab context menu** — right-click any tab to access all actions. Items appear at the top level of the tab context menu (not nested under a submenu). Note: both Firefox and Chrome automatically group an extension's context menu items into a submenu named after the extension when there are more than one. This is browser-enforced and cannot be overridden. The items should be well-organized within this automatic grouping, with a "Sort Tabs" submenu for the sort criteria. Chrome shows at most six top-level items on the toolbar icon, so there the stale and blank items sit in a "Clean Up Tabs" submenu.
+- **R6.3**: **Keyboard shortcuts** — one shortcut per action except Group Tabs by Site, user-remappable in Settings on Firefox or browser shortcut settings on Chrome. Default bindings:
   - Close Duplicates: `Alt+Shift+D`
   - Merge Windows: `Alt+Shift+M`
   - Sort Tabs: `Alt+Shift+S` (sorts immediately with the saved default order or opens the toolbar Sort menu, per R5.2e)
   - Search Tabs: `Ctrl+Shift+Period` (`Command+Shift+Period` on macOS). Firefox reserves `Ctrl+Shift+K` for its web console on Windows/Linux; the Mac console shortcut is `Command+Option+K`.
   - Close Stale, Close Blank and Undo Last Close: unassigned (manually assignable)
+  - Group Tabs by Site has no command (R17.7)
 - **R6.4**: Report every explicit Sort, Merge and cleanup outcome consistently from every surface. The stale-tab row, shortcut and context-menu entry first open the same inline review controls; they do not execute cleanup. Automatic stale cleanup separately adds the alarms permission and scheduler state (R4):
   - **R6.4a**: From the toolbar popup, show an action label and spinner in the status area and ignore further action commands until it settles. The background shows a `browser.notifications` notification on completion; close the popup on success or no-op once that notification is accepted.
   - **R6.4b**: From the context menu or a keyboard shortcut, the background shows a `browser.notifications` notification.
@@ -193,3 +194,13 @@ tools to tame tab sprawl without leaving the browser.
 - **R16.6**: Remember closed tabs in memory only, until the browser closes. Never write them to disk. Keep private and normal closes apart, and forget private ones when the private session ends.
 - **R16.7**: Undo must never make a close fail: if a close cannot be remembered, the tabs still close and no Undo is offered.
 - **R16.8**: Duplicate prevention keeps the tabs Undo reopens.
+
+### R17 - Group Tabs by Site
+
+- **R17.1**: One command puts the current window's loose tabs into the browser's own tab groups, one per site, each named after its site. It runs only when the user chooses it; nothing is grouped automatically.
+- **R17.2**: A site is the full hostname, lowercased, without a leading `www.`. `docs.google.com` and `mail.google.com` are different sites; `example.com` and `www.example.com` are the same one. The scheme and port don't matter. Pages that aren't `http` or `https` have no site.
+- **R17.3**: Leave pinned tabs and existing groups as they are. A site needs at least two loose tabs to get a new group.
+- **R17.4**: If the window has a group whose name is exactly the site, its loose tabs join that group, even a single one. Repeating the command therefore changes nothing until new tabs open.
+- **R17.5**: In Chrome, ask for the optional `tabGroups` permission the first time the command is used. If it is refused, group nothing and say why.
+- **R17.6**: Hide the command from both menus where the browser has no tab groups API (Firefox before 139).
+- **R17.7**: Offer it as "Group tabs by site" in the toolbar menu and "Group Tabs by Site" in the context menu, between merging and sorting. Report the result as R6.4 describes, for example "Grouped 12 tabs by site (3 groups)".

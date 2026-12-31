@@ -1,6 +1,7 @@
 // core.js — Pure functions for TabVacuum bulk actions (R1-R3, R5, R7).
 // Duplicate-tab prevention (R14) lives in duplicate-core.js.
 import { dupeContextKey, normalizeUrl, parseCustomMatchers, validateDuplicateSettings } from './duplicate-core.js';
+import { isWebUrl } from './utils.js';
 
 export const BLANK_NEW_TAB_URLS = [
   'about:blank',
@@ -207,6 +208,45 @@ export function sortUrlKey(url) {
     }
   } catch { /* fall through to lowercase string */ }
   return url.toLowerCase();
+}
+
+/** The site of a web page: its hostname, lowercased and without a leading www., or '' for other URLs. */
+export function siteHost(url) {
+  if (!isWebUrl(url)) return '';
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Plans tab groups by site for one window (R17). Only loose tabs move: pinned
+ * tabs and existing groups stay as they are, except that a loose tab joins a
+ * group already named exactly after its site. `existing` is that window's
+ * groups as [{ id, title }]. Each planned group has `groupId` (join) or not (create).
+ */
+export function planSiteGroups(tabs, existing = []) {
+  const tabIdsBySite = new Map();
+  for (const tab of tabs) {
+    const site = !tab.pinned && !hasGroup(tab) && siteHost(tab.url);
+    if (!site) continue;
+    if (!tabIdsBySite.has(site)) tabIdsBySite.set(site, []);
+    tabIdsBySite.get(site).push(tab.id);
+  }
+  const groups = [];
+  for (const [site, tabIds] of tabIdsBySite) {
+    const groupId = existing.find(group => group.title === site)?.id;
+    if (groupId !== undefined) groups.push({ site, tabIds, groupId });
+    else if (tabIds.length > 1) groups.push({ site, tabIds });
+  }
+  return groups;
+}
+
+export function siteGroupsMessage(groups) {
+  const tabs = groups.reduce((sum, group) => sum + group.tabIds.length, 0);
+  if (!tabs) return 'No tabs to group by site';
+  return `Grouped ${tabs} tab${tabs === 1 ? '' : 's'} by site (${groups.length} group${groups.length === 1 ? '' : 's'})`;
 }
 
 export function planMerge(windows, targetWindowId) {

@@ -6,13 +6,13 @@ JavaScript with no UI framework and no bundler. `scripts/build.js` copies `src/`
 
 ## Where things are
 
-- `docs/prd.md`: numbered requirements (R1-R16).
+- `docs/prd.md`: numbered requirements (R1-R17).
 - `docs/design.md`: architecture, permissions, and the reasons behind non-obvious behavior.
 - `CONTRIBUTING.md`: setup, commands and the real-browser test suites.
 
 | Area | Rules (pure, no browser API) | Browser wiring | UI |
 |---|---|---|---|
-| Entry points, settings, merge, sort, blank and duplicate closing | `core.js` | `background.js` | `popup.*`, `options.*` |
+| Entry points, settings, merge, group by site, sort, blank and duplicate closing | `core.js` | `background.js` | `popup.*`, `options.*` |
 | Search | `search-core.js` (ranking), `search-sources-core.js` (bookmarks, history, contents) | `search-service.js` (data), `search-launcher.js` (opening, authorization) | `search.*`, `search-rows.js`, `search-ui-format.js` |
 | Stale tabs | `stale-core.js`, `stale-age.js` | `stale-service.js` | `stale-ui.js`, shared by the popup and Settings |
 | Duplicate prevention | `duplicate-core.js` | `duplicate-service.js` | `ask.*` |
@@ -39,6 +39,7 @@ into web pages, so each exported function must be self-contained.
 - Never close the last tab in a window.
 - Before closing tabs for the user, call the undo service's `begin()`, and its `commit()` with the tabs that closed.
 - `history.search({ text: url })` matches text, newest first, and can omit the page itself. Use `history.getVisits({ url })` for one URL's visits.
+- Chrome shows at most six top-level items in the toolbar icon's context menu and silently drops the rest. Nest new ones.
 - `browser.tabGroups` is absent without the `tabGroups` permission (required in Firefox, optional in Chrome).
 - Chrome can stop the service worker at any time. Register listeners synchronously at top level, and keep state that must survive in `storage.session` or `storage.local`.
 - Chrome runs a separate worker for private windows, but both share `storage.session`. Use a separate key for each.

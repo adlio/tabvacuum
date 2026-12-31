@@ -6,7 +6,7 @@ export function inspectPopup() {
   const $ = id => document.getElementById(id);
   const visible = el => el.getClientRects().length > 0;
   const shortcut = $('search-shortcut');
-  const expectedButtons = ['btn-search', 'btn-merge', 'btn-sort', 'btn-dupes', 'btn-stale', 'btn-blank'];
+  const expectedButtons = ['btn-search', 'btn-merge', 'btn-group', 'btn-sort', 'btn-dupes', 'btn-stale', 'btn-blank'];
   const luminance = color => {
     const rgb = color.match(/[\d.]+/g).slice(0, 3).map(Number).map(value => {
       const c = value / 255;
