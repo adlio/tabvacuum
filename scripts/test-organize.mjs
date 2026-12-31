@@ -50,6 +50,7 @@ try {
   await session(dist, async () => {
     console.log(`INFO ${BROWSER} ${B.version}`);
     await visitSort();
+    await siteSort();
     await openHistoryPage();
     await mergeGroups({ allowed: BROWSER === 'firefox' });
     await undoClose();
@@ -109,6 +110,32 @@ async function visitSort() {
     const order = await B.observer(`return (await api.tabs.query({})).sort((a, b) => a.index - b.index).map(t => t.url);`);
     const web = order.filter(url => url.startsWith(base)).map(url => url.slice(base.length));
     check(web.indexOf('/') !== -1 && web.indexOf('/') < web.indexOf('/rare'), `${criteria}: the most visited page sorts first`, { reply, web });
+  }
+}
+
+// Sites sort by domain, then subdomain, with tabs in title order. *.localhost
+// reaches the test server without DNS.
+async function siteSort() {
+  const { port } = server.address();
+  const at = (host, page) => `http://${host}:${port}/site/${page}`;
+  const sorted = [
+    at('alpha.localhost', 'c'), at('docs.beta.localhost', 'a'), at('docs.beta.localhost', 'b'),
+    at('mail.beta.localhost', 'a'), at('docs.gamma.localhost', 'a'),
+  ];
+  await B.observer(`for (const url of args) await api.tabs.create({ url, active: false });
+    for (let i = 0; i < 100; i++) {
+      const tabs = await api.tabs.query({});
+      if (args.every(url => tabs.some(t => t.url === url && t.status === 'complete' && t.title.startsWith('Page')))) return;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    throw new Error('Tabs did not load.');`, [3, 0, 4, 2, 1].map(i => sorted[i]));
+  for (const [direction, expected] of [['asc', sorted], ['desc', [...sorted].reverse()]]) {
+    const reply = await B.send({ command: 'sortTabs', criteria: 'site', direction });
+    const all = await B.observer(`return (await api.tabs.query({ currentWindow: true })).sort((a, b) => a.index - b.index).map(t => t.url);`);
+    const order = all.filter(url => url.includes('/site/'));
+    check(JSON.stringify(order) === JSON.stringify(expected), `site ${direction}: sites stay together in title order`, { reply, order });
+    const web = all.map(url => url.startsWith('http'));
+    check(web.includes(false) && web.lastIndexOf(true) < web.indexOf(false), `site ${direction}: extension pages sort last`, all);
   }
 }
 

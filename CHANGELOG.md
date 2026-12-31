@@ -16,11 +16,14 @@ and the auto-generated GitHub release notes for each tag.
   `www.` is ignored. Pinned tabs, existing groups and sites with a single tab stay as
   they are, but a tab joins a group already named after its site. It's in the toolbar
   menu and the right-click menu. Chrome asks for tab group access the first time.
-  Firefox needs version 139 or later.
+  Firefox needs version 139 or later ([#48]).
+- **Sort by site, then title:** tabs from one site sort by title instead of
+  address, and subdomains of the same domain stay next to each other. It is in
+  the toolbar and right-click menus, and can be your **Default sort order** ([#47]).
 
 ### Changed
 - In Chrome's right-click menu, **Review Stale Tabs** and **Close Blank Tabs** are now
-  under **Clean Up Tabs**, because Chrome shows at most six items there.
+  under **Clean Up Tabs**, because Chrome shows at most six items there ([#48]).
 
 ## [0.12.1] - 2026-12-25
 
@@ -409,6 +412,8 @@ and the auto-generated GitHub release notes for each tag.
 [0.3.1]: https://github.com/adlio/tabvacuum/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/adlio/tabvacuum/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/adlio/tabvacuum/releases/tag/v0.2.0
+[#47]: https://github.com/adlio/tabvacuum/pull/47
+[#48]: https://github.com/adlio/tabvacuum/pull/48
 [#44]: https://github.com/adlio/tabvacuum/pull/44
 [#43]: https://github.com/adlio/tabvacuum/pull/43
 [#41]: https://github.com/adlio/tabvacuum/pull/41

@@ -216,7 +216,7 @@ export function startOptions({ document, window, browser, locale }) {
     general.searchDefaultBookmarks.checked = defaults.bookmarks === true;
     general.searchDefaultHistory.checked = defaults.history === true;
     general.sortShortcutMode.value = settings.sortShortcutMode === 'menu' ? 'menu' : 'sort';
-    general.lastSortCriteria.value = ['url', 'title', 'lastAccessed', 'visitCount', 'frecency'].includes(settings.lastSortCriteria)
+    general.lastSortCriteria.value = ['site', 'url', 'title', 'lastAccessed', 'visitCount', 'frecency'].includes(settings.lastSortCriteria)
       ? settings.lastSortCriteria : 'frecency';
     general.lastSortDirection.value = settings.lastSortDirection === 'asc' ? 'asc' : 'desc';
     general.ignoreFragments.checked = settings.ignoreFragments;

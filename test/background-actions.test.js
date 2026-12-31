@@ -415,7 +415,7 @@ describe('keyboard commands', () => {
 });
 
 describe('context menu', () => {
-  it.each(['tv-dupes', 'tv-merge', 'tv-sort-url', 'tv-sort-title', 'tv-sort-last', 'tv-sort-visit', 'tv-sort-frecency', 'tv-blank'])(
+  it.each(['tv-dupes', 'tv-merge', 'tv-sort-site', 'tv-sort-url', 'tv-sort-title', 'tv-sort-last', 'tv-sort-visit', 'tv-sort-frecency', 'tv-blank'])(
     '%s notifies its result once', async menuItemId => {
       await listeners.menu({ menuItemId });
       expect(api.notifications.create).toHaveBeenCalledTimes(1);

@@ -144,7 +144,7 @@ try {
 
   // Generic disposable URLs only; no user tabs/profile/history are touched.
   await api(`for(const slug of ['zeta','beta','alpha']) await api.tabs.create({url:${JSON.stringify(site.base)}+'/disposable/'+slug,active:false});`);
-  const criteria = [['url','asc'],['url','desc'],['title','asc'],['title','desc'],['lastAccessed','desc'],['visitCount','desc'],['frecency','desc']];
+  const criteria = [['site','asc'],['site','desc'],['url','asc'],['url','desc'],['title','asc'],['title','desc'],['lastAccessed','desc'],['visitCount','desc'],['frecency','desc']];
   async function observeResult() {
     await api('await api.storage.session.remove("feedback.test.result");');
     // Records tab-action replies only; the menu's stale-status reads must not overwrite them.

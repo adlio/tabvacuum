@@ -19,7 +19,7 @@ FIND AND SWITCH
 Search open tabs by title or URL across your windows, or limit search to the current window. Results update as you type. Use the arrow keys to choose a tab and Enter to switch to it. Open search with an empty query to see your ten most recently focused tabs.
 
 SORT AND ORGANIZE
-Sort tabs in the current window by URL, title, last accessed, most visited, or Frequent & recent, which combines visit frequency and recency. URL and title sorts work in either direction. Pinned tabs stay in place. Group tabs by site to put the current window's tabs into named tab groups, one for each site. Merge windows to bring scattered tabs together.
+Sort tabs in the current window by site then title, URL, title, last accessed, most visited, or Frequent & recent, which combines visit frequency and recency. Site, URL and title sorts work in either direction. Pinned tabs stay in place. Group tabs by site to put the current window's tabs into named tab groups, one for each site. Merge windows to bring scattered tabs together.
 
 CLOSE WHAT YOU NO LONGER NEED
 Close individual results or select several tabs and close the set while keeping search open. Use the row's close button, or press Tab to enter the results, move with arrows or j/k, and press x to close. On-screen hints explain multi-select and the other keyboard controls.

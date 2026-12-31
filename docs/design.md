@@ -63,6 +63,14 @@ and publishes to both stores.
 | optional `http://*/*`, `https://*/*` | Contents: read text of already-loaded pages, requested from Settings only (R12.4) |
 | optional `bookmarks` | Bookmarks source (R15). Optional, so an update shows no new warning and Chrome never disables the extension; requested on first use (R15.8). The browser's prompt says "Read and change your bookmarks" (Chrome) or "Read and modify bookmarks" (Firefox), since neither offers read-only access; Search only reads them |
 
+## Site Order (R3.1f)
+
+`core.siteHost()` defines a site. Sorting by site compares the main domain, then the
+subdomain read right to left, then the title. The main domain is the last two labels, or
+three under common country suffixes such as `co.uk`. That approximates the public suffix
+list without shipping it: a miss only changes which sites are neighbors, never which tabs
+belong to the same site.
+
 ## Sort-by-Visit-Count Performance Note (R3.1d)
 
 Sorting by visit count or frecency makes one `history.getVisits({ url })` call per
