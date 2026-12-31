@@ -430,13 +430,13 @@ try {
   const origin = await pop.screen();
   const sortAt = await pop.inPopup(rectOf('btn-sort'));
   nativeClick(env, origin.x + sortAt.x, origin.y + sortAt.y);
-  await until(async () => (await pop.inPopup('return !document.getElementById("sort-options").hidden && document.querySelectorAll("#sort-options button").length')) === 7, 'sort expanded');
+  await until(async () => (await pop.inPopup('return !document.getElementById("sort-options").hidden && document.querySelectorAll("#sort-options button").length')) === 9, 'sort expanded');
   // Move the pointer off the buttons so no hover state is captured.
   report.push({ shot: 2, popup: await pop.inPopup(`return { title: document.querySelector('.logo').textContent, sort: [...document.querySelectorAll('#sort-options button')].map(b => b.textContent.replace(/\\s+/g, ' ').trim()),
     overflow: document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('button')].some(b => b.getClientRects().length && b.scrollWidth > b.clientWidth),
     bg: getComputedStyle(document.body).backgroundColor, size: [innerWidth, innerHeight] };`) });
   if (b.toolbarIcon) report.push({ shot: 2, toolbarIcon: await b.toolbarIcon() });
-  await shot('02-toolbar-menu-sort', 'Toolbar menu with Sort tabs expanded to all seven orders');
+  await shot('02-toolbar-menu-sort', 'Toolbar menu with Sort tabs expanded to all nine orders');
   pop.close(); await sleep(800);
   // Toolbar evidence with the menu closed: the action icon at rest on the light toolbar.
   park(); if (b.hideAutomation) await b.hideAutomation(); await sleep(400);

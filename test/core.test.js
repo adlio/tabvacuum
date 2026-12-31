@@ -4,6 +4,7 @@ import {
   findDuplicates,
   planMerge,
   planSort,
+  siteHost,
   sortUrlKey,
   validateGeneralSettings,
   findBlankTabs,
@@ -481,6 +482,78 @@ describe('planSort', () => {
     // alpha (4), then group 10 [beta (3), zeta (2)] placed at beta, then delta (1), gamma (5).
     expect(result.moves.map(m => m.tabId)).toEqual([4, 3, 2, 1, 5]);
     expect(result.groups).toEqual([{ groupId: 10, tabIds: [3, 2] }]);
+  });
+});
+
+describe('site, then title sort', () => {
+  const order = (tabs, direction = 'asc') => planSort(
+    tabs.map(([url, title, extra], id) => ({ id, url, title, pinned: false, groupId: -1, ...extra })), 'site', direction,
+  ).moves.map(move => move.tabId);
+
+  it('treats www and the naked domain as one site, whatever the scheme, case or port', () => {
+    for (const url of ['https://github.com/a', 'http://www.GitHub.com/', 'https://github.com:8443/']) {
+      expect(siteHost(url)).toBe('github.com');
+    }
+    expect(siteHost('https://docs.github.com/')).toBe('docs.github.com');
+    for (const url of ['about:blank', 'file:///tmp/a', 'chrome://settings', '', undefined]) expect(siteHost(url)).toBe('');
+  });
+
+  it('orders tabs by title within a site, not by address', () => {
+    expect(order([
+      ['https://github.com/a', 'Zebra'],
+      ['https://www.github.com/z', 'Apple'],
+      ['http://github.com/m', 'Mango'],
+    ])).toEqual([1, 2, 0]);
+  });
+
+  it('keeps subdomains of one domain together, naked domain first', () => {
+    expect(order([
+      ['https://mail.google.com/', 'A'],
+      ['https://github.com/', 'B'],
+      ['https://a.docs.google.com/', 'C'],
+      ['https://google.com/', 'D'],
+      ['https://docs.google.com/', 'E'],
+      ['https://hotmail.com/', 'F'],
+    ])).toEqual([1, 3, 4, 2, 0, 5]);
+  });
+
+  it('knows bbc.co.uk is a domain, and that IP addresses have no subdomains', () => {
+    expect(order([
+      ['https://news.bbc.co.uk/', 'A'],
+      ['https://amazon.co.uk/', 'B'],
+      ['https://bbc.co.uk/', 'C'],
+      ['https://azure.com/', 'D'],
+    ])).toEqual([1, 3, 2, 0]);
+    // Read as names, these would sort by their last two numbers.
+    expect(order([['http://192.168.9.1/', 'A'], ['http://10.0.9.2/', 'B']])).toEqual([1, 0]);
+  });
+
+  it('reverses sites and titles for Z to A, with non-web tabs last both ways', () => {
+    const tabs = [
+      ['about:config', 'Advanced'],
+      ['https://a.com/1', 'One'],
+      ['https://b.com/', 'Bee'],
+      ['https://a.com/2', 'Two'],
+      ['file:///tmp/x', 'Zed'],
+    ];
+    expect(order(tabs)).toEqual([1, 3, 2, 0, 4]);
+    expect(order(tabs, 'desc')).toEqual([2, 3, 1, 4, 0]);
+  });
+
+  it('leaves pinned tabs alone and keeps tab groups together', () => {
+    expect(order([
+      ['https://z.com/', 'Pinned', { pinned: true }],
+      ['https://d.com/', 'D'],
+      ['https://e.com/', 'E', { groupId: 7 }],
+      ['https://b.com/', 'B', { groupId: 7 }],
+      ['https://a.com/', 'A'],
+    ])).toEqual([4, 3, 2, 1]);
+  });
+
+  it('names the order in its result and can be saved as the default', () => {
+    expect(planSort([{ id: 1, url: 'https://a.com', pinned: false }], 'site', 'asc').message)
+      .toBe('Sorted 1 tab by site, then title');
+    expect(validateGeneralSettings({ lastSortCriteria: 'site' })).toBeNull();
   });
 });
 

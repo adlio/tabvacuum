@@ -70,6 +70,8 @@ describe('popup action feedback', () => {
   });
 
   it.each([
+    ['site', 'asc', 'Sorting by site, then title, A → Z...', ''],
+    ['site', 'desc', 'Sorting by site, then title, Z → A...', ''],
     ['url', 'asc', 'Sorting by URL, A → Z...', ''],
     ['url', 'desc', 'Sorting by URL, Z → A...', ''],
     ['title', 'asc', 'Sorting by title, A → Z...', ''],

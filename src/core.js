@@ -17,7 +17,7 @@ export const BLANK_WELCOME_URLS = [
   'chrome://welcome/',
 ];
 
-export const SORT_CRITERIA = Object.freeze(['url', 'title', 'lastAccessed', 'visitCount', 'frecency']);
+export const SORT_CRITERIA = Object.freeze(['site', 'url', 'title', 'lastAccessed', 'visitCount', 'frecency']);
 export const SORT_DIRECTIONS = Object.freeze(['asc', 'desc']);
 export const SORT_SHORTCUT_MODES = Object.freeze(['sort', 'menu']);
 export const SEARCH_SCOPES = Object.freeze(['all', 'current']);
@@ -209,6 +209,40 @@ export function sortUrlKey(url) {
   return url.toLowerCase();
 }
 
+/**
+ * The site a web page belongs to: its full hostname, lowercased, with www. and
+ * the naked domain treated as one. Empty for anything that isn't http(s).
+ */
+export function siteHost(url) {
+  try {
+    const { protocol, hostname } = new URL(url);
+    if (protocol === 'http:' || protocol === 'https:') return hostname.toLowerCase().replace(/^www\./, '');
+  } catch { /* not a URL */ }
+  return '';
+}
+
+// Second-level names that country domains sell addresses under, as in bbc.co.uk.
+// An approximation of the public suffix list: a miss only changes which sites
+// are neighbors in a sort, never which tabs count as the same site.
+const COUNTRY_SECOND_LEVELS = new Set([
+  'ac', 'co', 'com', 'edu', 'go', 'gob', 'gouv', 'gov', 'ltd', 'mil', 'ne', 'net', 'nom', 'or', 'org', 'plc', 'sch',
+]);
+
+/**
+ * Splits a site into its main domain and its subdomain, so subdomains of one
+ * domain sort next to each other. The subdomain reads right to left, keeping
+ * a.docs.example.com beside docs.example.com.
+ */
+function siteSortKey(url) {
+  const host = siteHost(url);
+  const labels = host.split('.');
+  // IP addresses have no subdomains.
+  if (host.startsWith('[') || /^[\d.]+$/.test(host)) return { domain: host, subdomain: '' };
+  const country = labels.length > 2 && labels.at(-1).length === 2 && COUNTRY_SECOND_LEVELS.has(labels.at(-2));
+  const size = country ? 3 : 2;
+  return { domain: labels.slice(-size).join('.'), subdomain: labels.slice(0, -size).reverse().join('.') };
+}
+
 export function planMerge(windows, targetWindowId) {
   const targetWindow = windows.find(w => w.id === targetWindowId);
   if (!targetWindow) {
@@ -287,7 +321,15 @@ export function planSort(tabs, criteria, direction) {
   const compareTabs = (a, b) => {
     let comparison = 0;
 
-    if (criteria === 'url') {
+    if (criteria === 'site') {
+      const [siteA, siteB] = [siteSortKey(a.url), siteSortKey(b.url)];
+      // Tabs that aren't web pages have no site and go last in either direction.
+      if (!siteA.domain !== !siteB.domain) return siteA.domain ? -1 : 1;
+      comparison = siteA.domain.localeCompare(siteB.domain) ||
+        siteA.subdomain.localeCompare(siteB.subdomain) ||
+        (a.title || '').localeCompare(b.title || '') ||
+        sortUrlKey(a.url).localeCompare(sortUrlKey(b.url));
+    } else if (criteria === 'url') {
       comparison = sortUrlKey(a.url).localeCompare(sortUrlKey(b.url)) ||
         (a.url || '').localeCompare(b.url || '');
     } else if (criteria === 'title') {
@@ -336,6 +378,7 @@ export function planSort(tabs, criteria, direction) {
     .map(unit => ({ groupId: unit.groupId, tabIds: unit.tabs.map(t => t.id) }));
 
   const criteriaLabels = {
+    site: 'site, then title',
     url: 'URL',
     title: 'title',
     lastAccessed: 'last accessed',

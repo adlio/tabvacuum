@@ -18,6 +18,7 @@ const ACTIONS = {
 };
 
 const SORT_LABELS = {
+  'site:asc': 'site, then title, A → Z', 'site:desc': 'site, then title, Z → A',
   'url:asc': 'URL, A → Z', 'url:desc': 'URL, Z → A',
   'title:asc': 'title, A → Z', 'title:desc': 'title, Z → A',
   'lastAccessed:desc': 'last accessed', 'visitCount:desc': 'most visited',

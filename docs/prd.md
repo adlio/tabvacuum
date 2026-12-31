@@ -47,6 +47,7 @@ tools to tame tab sprawl without leaving the browser.
   - **R3.1c**: Last Accessed (most recent first)
   - **R3.1d**: Visit Count (most visited first, using exact-URL `history.search` with `history.getVisits()` fallback)
   - **R3.1e**: Frequent & recent (`frecency`, combining exact-URL visit count and recency; default sort order)
+  - **R3.1f**: Site, then title (alpha or reverse alpha). A site is the full hostname, with `www.` and the naked domain as one. Subdomains of one domain are neighbors, naked domain first. Tabs that aren't web pages go last in both directions, by title.
 - **R3.2**: Pinned tabs are never moved. Sorting applies only to unpinned tabs, keeping tab groups contiguous while sorting within each group.
 - **R3.3**: The sort applies to the current window only.
 - **R3.4**: Display the sort criteria used after the operation (e.g., "Sorted 28 tabs by URL"). One-off sorts from the toolbar menu or context menu do not overwrite the saved default sort order in Settings.
