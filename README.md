@@ -11,13 +11,14 @@ Aaron's Tab Vacuum (ATV) is a browser extension for power-user tab management. F
 - **Close duplicate tabs** — find tabs that share a URL and close the extras, across every window (with a live count badge in the toolbar menu).
 - **Prevent duplicate tabs** (opt-in) — stop a duplicate from opening in the first place: switch straight to the tab that's already open, or ask before switching.
 - **Merge all windows** — pull every tab into your current window while preserving tab groups. In Chrome, keeping group names and colors needs tab group access, which you allow in Settings.
+- **Group tabs by site** — put the current window's loose tabs into named browser tab groups, one per site. `docs.google.com` and `mail.google.com` are separate sites; `www.` is ignored. Pinned tabs, existing groups and sites with only one tab stay as they are, though a tab joins a group already named after its site. Chrome asks for tab group access the first time; Firefox needs version 139 or later.
 - **Sort tabs** — by site then title (keeping a domain's subdomains together), domain-normalized URL (grouping `http`/`https`, case, and `www.` together), title, last accessed, visit count, or Frequent & recent (visit frequency combined with recency), in either direction, while keeping tab groups contiguous.
 - **Close stale tabs** — review tabs you haven't touched in a while and close them, or opt in to automatic hourly cleanup.
 - **Close blank tabs** — clear out new-tab pages, welcome pages, and search engine homepages (with a live count badge in the toolbar menu).
 - **Undo last close** — reopen the tabs ATV just closed, back where they were, in one click.
 - **Toggle vertical tabs** (Firefox only) — flip Firefox's tab bar between the horizontal strip and the native vertical sidebar with one keystroke.
 
-Search, sorting, merging and cleanup are in the toolbar popup and have keyboard shortcuts. Everything there except Search is also in the right-click menu: on a tab in Firefox, or on the ATV toolbar icon in Chrome. Vertical tabs is shortcut-only. A system notification tells you what each action did, and the popup shows any failure.
+Search, sorting, merging, grouping and cleanup are in the toolbar popup, and all but grouping have keyboard shortcuts. Everything there except Search is also in the right-click menu: on a tab in Firefox, or on the ATV toolbar icon in Chrome. Vertical tabs is shortcut-only. A system notification tells you what each action did, and the popup shows any failure.
 
 ## Install
 
@@ -123,7 +124,7 @@ Open from the **Settings** button in the toolbar menu, or from your browser's ex
 - **Nothing leaves your device.** ATV has no analytics and keeps no index of your browsing or copy of your bookmarks.
 - **Web pages can't see your search.** Your query, tab titles and URLs stay inside the extension. No script runs on a page until you open Search on it or search its contents.
 - **Private windows stay separate** from normal ones.
-- **Extra access is optional.** Bookmarks, page contents and, in Chrome, tab group names each ask first, and you can remove access in Settings. The bookmark prompt mentions changing bookmarks because browsers offer no read-only access; ATV only reads them.
+- **Extra access is optional.** Bookmarks, page contents and, in Chrome, tab groups each ask first, and you can remove access in Settings. The bookmark prompt mentions changing bookmarks because browsers offer no read-only access; ATV only reads them.
 
 The design notes explain [each permission](docs/design.md#permissions) and [how Search is isolated from web pages](docs/design.md#centered-tab-search-r11).
 

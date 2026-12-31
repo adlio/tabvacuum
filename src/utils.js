@@ -14,6 +14,10 @@ export const hasOptionalTabGroups = api =>
 
 export const lacksGroupAccess = api => !api?.tabGroups && hasOptionalTabGroups(api);
 
+/** False only in browsers without tab groups (Firefox before 139). Chrome may still need to ask for access. */
+export const supportsTabGroups = api =>
+  typeof api?.tabs?.group === 'function' && (Boolean(api.tabGroups) || hasOptionalTabGroups(api));
+
 /**
  * Session-scoped key/value store split by privacy mode.
  *

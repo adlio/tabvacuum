@@ -8,7 +8,7 @@ import firefox from 'selenium-webdriver/firefox.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { startDisplay } from './test-display.mjs';
-import { startSite, outputDir, until, sleep, nativeKeys, captureDisplay, recorder, WORKER_READY } from './test-browser-fixtures.mjs';
+import { startSite, outputDir, until, sleep, nativeKeys, nativeClick, captureDisplay, recorder, WORKER_READY } from './test-browser-fixtures.mjs';
 import { SEARCH_KEYS } from './test-popup-fixture.mjs';
 
 const name = process.argv[2] || 'chromium';
@@ -209,6 +209,36 @@ try {
   await api('await api.tabs.create({url:"about:blank",active:false});');
   await action('#btn-blank');
   await action('#btn-merge'); // single window => no-op
+
+  // Chrome asks for tab group access on first use. Its prompt usually closes the menu, so
+  // the background must finish alone (Chrome 127 keeps a menu that is being debugged). The click and the answers are native input: only
+  // a real click may open the prompt.
+  if (name === 'chromium') {
+    const grouped = () => api('return (await api.tabs.query({})).filter(t=>t.groupId>=0).length;');
+    const press = async () => {
+      await open();
+      const at = await popup('const r=document.getElementById("btn-group").getBoundingClientRect(); return {x:screenX+r.left+r.width/2,y:screenY+r.top+r.height/2};');
+      nativeClick(env, at.x, at.y);
+      await sleep(1500);
+    };
+    const dismiss = async () => {
+      if (await isOpen()) await popup('window.close();').catch(() => {});
+      await until(async () => !await isOpen(), 'menu dismissed');
+    };
+    await press();
+    shot('group-access-prompt');
+    nativeKeys(env, ['Escape']);
+    await sleep(500);
+    check(await grouped() === 0 && !await api('return Boolean(api.tabGroups);'), '#btn-group: refusing access groups nothing');
+    await dismiss();
+    await press();
+    nativeKeys(env, ['Tab']); // From Deny to Allow.
+    nativeKeys(env, ['Return']);
+    await until(async () => await grouped() > 1, 'tabs grouped after access was allowed');
+    check(await api('return (await api.tabGroups.query({})).some(g=>g.title==="127.0.0.1");'), '#btn-group: allowing access groups and names the tabs');
+    await dismiss();
+    await api('await api.tabs.ungroup((await api.tabs.query({})).filter(t=>t.groupId>=0).map(t=>t.id));');
+  }
 
   // Deterministic visibility/fault tests. Real popup code, test-owned transport
   // rejection/delay only; these screenshots are NOT evidence of OS notification display.

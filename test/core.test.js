@@ -4,8 +4,10 @@ import {
   findDuplicates,
   planMerge,
   planSort,
-  siteHost,
   sortUrlKey,
+  siteHost,
+  planSiteGroups,
+  siteGroupsMessage,
   validateGeneralSettings,
   findBlankTabs,
   isBlankTab,
@@ -870,5 +872,37 @@ describe('findBlankTabs', () => {
     // Window 1 has only one tab (blank) — must keep it
     // Window 2 has two tabs — can close the blank one
     expect(result.toClose).toEqual([2]);
+  });
+});
+
+describe('group tabs by site (R17)', () => {
+  const tab = (id, url, extra) => ({ id, url, pinned: false, groupId: -1, ...extra });
+
+  it('groups each hostname, treating www as the naked domain, and leaves single tabs loose', () => {
+    expect(planSiteGroups([
+      tab(1, 'https://docs.google.com/a'), tab(2, 'https://mail.google.com/a'), tab(3, 'https://www.example.com/'),
+      tab(4, 'https://docs.google.com/b'), tab(5, 'http://example.com/x'), tab(6, 'about:blank'), tab(7, 'about:blank'),
+    ])).toEqual([
+      { site: 'docs.google.com', tabIds: [1, 4] },
+      { site: 'example.com', tabIds: [3, 5] },
+    ]);
+  });
+
+  it('ignores pinned and already grouped tabs, also when counting to two', () => {
+    expect(planSiteGroups([
+      tab(1, 'https://a.example/1', { pinned: true }), tab(2, 'https://a.example/2', { groupId: 9 }), tab(3, 'https://a.example/3'),
+    ], [{ id: 9, title: 'Reading' }])).toEqual([]);
+  });
+
+  it('adds even one loose tab to a group named exactly after its site', () => {
+    const tabs = [tab(1, 'https://a.example/1', { groupId: 9 }), tab(2, 'https://www.a.example/2')];
+    expect(planSiteGroups(tabs, [{ id: 9, title: 'a.example' }])).toEqual([{ site: 'a.example', tabIds: [2], groupId: 9 }]);
+    expect(planSiteGroups(tabs, [{ id: 9, title: 'A.example docs' }])).toEqual([]);
+  });
+
+  it('reports what it grouped', () => {
+    expect(siteGroupsMessage([])).toBe('No tabs to group by site');
+    expect(siteGroupsMessage([{ tabIds: [1] }])).toBe('Grouped 1 tab by site (1 group)');
+    expect(siteGroupsMessage([{ tabIds: [1, 2] }, { tabIds: [3, 4, 5] }])).toBe('Grouped 5 tabs by site (2 groups)');
   });
 });

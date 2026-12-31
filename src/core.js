@@ -243,6 +243,35 @@ function siteSortKey(url) {
   return { domain: labels.slice(-size).join('.'), subdomain: labels.slice(0, -size).reverse().join('.') };
 }
 
+/**
+ * Plans tab groups by site for one window (R17). Only loose tabs move: pinned
+ * tabs and existing groups stay as they are, except that a loose tab joins a
+ * group already named exactly after its site. `existing` is that window's
+ * groups as [{ id, title }]. Each planned group has `groupId` (join) or not (create).
+ */
+export function planSiteGroups(tabs, existing = []) {
+  const tabIdsBySite = new Map();
+  for (const tab of tabs) {
+    const site = !tab.pinned && !hasGroup(tab) && siteHost(tab.url);
+    if (!site) continue;
+    if (!tabIdsBySite.has(site)) tabIdsBySite.set(site, []);
+    tabIdsBySite.get(site).push(tab.id);
+  }
+  const groups = [];
+  for (const [site, tabIds] of tabIdsBySite) {
+    const groupId = existing.find(group => group.title === site)?.id;
+    if (groupId !== undefined) groups.push({ site, tabIds, groupId });
+    else if (tabIds.length > 1) groups.push({ site, tabIds });
+  }
+  return groups;
+}
+
+export function siteGroupsMessage(groups) {
+  const tabs = groups.reduce((sum, group) => sum + group.tabIds.length, 0);
+  if (!tabs) return 'No tabs to group by site';
+  return `Grouped ${tabs} tab${tabs === 1 ? '' : 's'} by site (${groups.length} group${groups.length === 1 ? '' : 's'})`;
+}
+
 export function planMerge(windows, targetWindowId) {
   const targetWindow = windows.find(w => w.id === targetWindowId);
   if (!targetWindow) {
