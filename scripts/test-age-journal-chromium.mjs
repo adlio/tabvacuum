@@ -48,16 +48,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { WORKER_READY } from './test-browser-fixtures.mjs';
+import { ANCHOR_DRIFT_MS } from '../src/stale-age.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const HOUR = 3600_000;
 const OFFSET = 3 * HOUR;          // [fixture clock] worker-only Date.now advance
 const THRESHOLD = HOUR;           // [fixture rule] smallest validator-accepted threshold
 // A clean session-restore re-stamps tab.lastAccessed by a few ms; stale-age.js
-// documents shifts "up to ~8 ms" and sizes ANCHOR_DRIFT_MS = 10 to absorb them.
+// sizes ANCHOR_DRIFT_MS to absorb that.
 // The guarantee is that the native value survives WITHIN that drift (and that
 // the tab stays eligible), not that it is bit-identical.
-const RESTORE_DRIFT_MS = 10;      // == product ANCHOR_DRIFT_MS
+const RESTORE_DRIFT_MS = ANCHOR_DRIFT_MS;
 const CHROME = process.env.CHROMIUM_BINARY || chromium.executablePath();
 if (!existsSync(CHROME)) throw new Error(`Chromium binary not found: ${CHROME}`);
 const EXT = path.resolve('dist/chrome');
