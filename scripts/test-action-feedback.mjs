@@ -215,11 +215,34 @@ try {
   // a real click may open the prompt.
   if (name === 'chromium') {
     const grouped = () => api('return (await api.tabs.query({})).filter(t=>t.groupId>=0).length;');
+    // Notes each real request and its answer, so the steps below wait for those, not for a time.
+    await api(`globalThis.feedbackRequests=[]; const request=api.permissions.request.bind(api.permissions);
+      api.permissions.request=async wanted=>{const entry={}; feedbackRequests.push(entry); return entry.answer=await request(wanted);};`);
+    const request = () => api('return feedbackRequests.at(-1);');
     const press = async () => {
+      await api('feedbackRequests=[];');
       await open();
-      const at = await popup('const r=document.getElementById("btn-group").getBoundingClientRect(); return {x:screenX+r.left+r.width/2,y:screenY+r.top+r.height/2};');
+      // Chrome moves a new menu into place after its page is ready.
+      let at;
+      await until(async () => {
+        const last = at;
+        at = await popup('const r=document.getElementById("btn-group").getBoundingClientRect(); return {x:screenX+r.left+r.width/2,y:screenY+r.top+r.height/2};');
+        await sleep(200);
+        return last && at.x === last.x && at.y === last.y && at.x < 1280;
+      }, 'menu in place');
       nativeClick(env, at.x, at.y);
-      await sleep(1500);
+      await until(request, 'the click asks for access');
+      await sleep(1500); // Chrome ignores input to a prompt that has only just appeared.
+    };
+    // True once Chrome reports the wanted answer. A busy machine can show the prompt so late that
+    // it misses the keys; then it is still open and is cancelled, so the caller can ask again.
+    const answer = async (keys, wanted) => {
+      for (const key of keys) { nativeKeys(env, [key]); await sleep(200); }
+      const answered = async () => (await request()).answer !== undefined;
+      if (!await until(answered, 'answer', 3000).catch(() => false)) {
+        await until(async () => { nativeKeys(env, ['Escape']); await sleep(500); return answered(); }, 'prompt cancelled');
+      }
+      return (await request()).answer === wanted;
     };
     const dismiss = async () => {
       if (await isOpen()) await popup('window.close();').catch(() => {});
@@ -227,13 +250,17 @@ try {
     };
     await press();
     shot('group-access-prompt');
-    nativeKeys(env, ['Escape']);
+    check(await answer(['Escape'], false), '#btn-group: Chrome asks for access, and it can be refused');
     await sleep(500);
     check(await grouped() === 0 && !await api('return Boolean(api.tabGroups);'), '#btn-group: refusing access groups nothing');
     await dismiss();
-    await press();
-    nativeKeys(env, ['Tab']); // From Deny to Allow.
-    nativeKeys(env, ['Return']);
+    let allowed = false;
+    for (let attempt = 1; !allowed && attempt <= 3; attempt++) {
+      await press();
+      allowed = await answer(['Tab', 'Return'], true); // From Deny to Allow.
+      if (!allowed) { console.log(`INFO the prompt missed the keys (attempt ${attempt})`); await dismiss(); }
+    }
+    check(allowed, '#btn-group: access allowed');
     await until(async () => await grouped() > 1, 'tabs grouped after access was allowed');
     check(await api('return (await api.tabGroups.query({})).some(g=>g.title==="127.0.0.1");'), '#btn-group: allowing access groups and names the tabs');
     await dismiss();
