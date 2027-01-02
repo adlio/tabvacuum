@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createSearchService } from '../src/search-service.js';
-import { createSearchLauncher, placement, newToken, handoffState, UNCLAIMED_MS, SESSION_MS, HANDOFF_MS, READY_MS } from '../src/search-launcher.js';
+import { createSearchLauncher, placement, newToken, handoffState, UNCLAIMED_MS, SESSION_MS, HANDOFF_MS, READY_MS, MOUNT_MS, CLOSE_MS } from '../src/search-launcher.js';
 import { mountSearchOverlay } from '../src/search-overlay.js';
 import { searchPageContent } from '../src/search-content.js';
 
@@ -1827,6 +1827,55 @@ describe('expanded search sources', () => {
 });
 
 // Issue #27: Search must open with real keyboard focus in its query.
+describe('a page that answers nothing', () => {
+  const never = () => new Promise(() => {});
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('opens the Search window instead, and holds back no later launch', async () => {
+    const { api, launcher, stored } = setup();
+    api.scripting.executeScript.mockImplementationOnce(never);
+    api.tabs.sendMessage.mockImplementationOnce(never);
+    const frozen = launcher.launch(await api.tabs.get(1));
+    const healthy = launcher.launch(await api.tabs.get(2));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await frozen).toEqual({ mode: 'window' });
+    expect(await healthy).toEqual({ mode: 'overlay' });
+    expect(Object.values(stored()).map(s => s.originTabId)).toEqual([2]);
+  });
+
+  it('mounts nothing when the page recovers after the launch gave up', async () => {
+    const { api, launcher } = setup();
+    await launcher.launch(await api.tabs.get(1));
+    const [{ args }] = api.scripting.executeScript.mock.calls[0];
+    expect(args[4].deadline).toBe(1_000_000 + MOUNT_MS);
+    vi.setSystemTime(args[4].deadline + 1);
+    const top = {};
+    vi.stubGlobal('window', Object.assign(top, { top }));
+    try { expect(mountSearchOverlay(...args)).toBe('late'); } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('does not wait for the page to close its overlay', async () => {
+    const { api, launcher, send, lastToken, stored } = setup();
+    await launcher.launch(await api.tabs.get(1));
+    api.tabs.sendMessage.mockImplementation(never);
+    const reply = send({ command: 'activateSearchTab', token: lastToken(), tabId: 2 }, frame());
+    await vi.advanceTimersByTimeAsync(CLOSE_MS);
+    expect(await reply).toEqual({ ok: true });
+    expect(stored()).toEqual({});
+  });
+});
+
+it('opens a new Search window when the one it remembers is already closed', async () => {
+  const { api, launcher, stored } = setup();
+  const tab = { id: 1, windowId: 10, active: true, url: 'about:config' };
+  await launcher.launch(tab);
+  api.windows.update.mockRejectedValueOnce(new Error('No window with id: 100.'));
+  expect(await launcher.launch(tab)).toEqual({ mode: 'window' });
+  expect(api.windows.create).toHaveBeenCalledTimes(2);
+  expect(Object.keys(stored())).toHaveLength(1);
+});
+
 describe('keyboard focus at launch', () => {
   beforeEach(() => { delete globalThis.__tabvacuumSearch; delete globalThis.__tabvacuumCloseListener; delete globalThis.__tabvacuumClosedFocused; });
   afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
@@ -1837,8 +1886,8 @@ describe('keyboard focus at launch', () => {
     await launcher.launch(await api.tabs.get(1), { requireFocus: true });
     const [menu, shortcut] = api.scripting.executeScript.mock.calls.map(([call]) => call);
     expect(menu.injectImmediately).toBe(true);
-    expect(menu.args[4]).toEqual({ requireFocus: false });
-    expect(shortcut.args[4]).toEqual({ requireFocus: true });
+    expect(menu.args[4]).toMatchObject({ requireFocus: false });
+    expect(shortcut.args[4]).toMatchObject({ requireFocus: true });
   });
 
   it('opens the Search window when browser UI holds focus, keeping no overlay session', async () => {

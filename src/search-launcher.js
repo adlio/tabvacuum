@@ -19,6 +19,11 @@ export const CLAIM_TIMEOUT_MS = 4000;
 export const READY_MS = 4000;
 export const HANDOFF_MS = 15_000;
 export const HANDOFF_RESULT_MS = 30_000;
+// A frozen page, or one showing an alert, answers nothing until it recovers.
+// Launches are serialized, so waiting for it would stop Search in every tab.
+export const MOUNT_MS = 1500;
+const MOUNT_REPLY_MS = 300;
+export const CLOSE_MS = 1000;
 const MAX_STATE_TEXT = 8192;
 const MODES = new Set(['search', 'tabs', 'select']);
 const FOCUS = new Set(['query', 'list', 'row-close', 'close-tabs']);
@@ -119,7 +124,7 @@ export function createSearchLauncher(api, search, {
   };
 
   const closeOverlay = session =>
-    api.tabs.sendMessage(session.originTabId, { type: 'tabvacuum:close', id: session.id }, { frameId: 0 }).catch(() => {});
+    withTimeout(api.tabs.sendMessage(session.originTabId, { type: 'tabvacuum:close', id: session.id }, { frameId: 0 }), CLOSE_MS).catch(() => {});
   const closeWindow = session =>
     session.launcherWindowId === undefined ? undefined : api.windows.remove(session.launcherWindowId).catch(() => {});
   const closeUi = session => (session.mode === 'overlay' ? closeOverlay(session) : closeWindow(session));
@@ -144,8 +149,9 @@ export function createSearchLauncher(api, search, {
     const existing = values.find(s => s.mode === 'window' && s.launcherWindowId !== undefined && !s.pending &&
       (s.launcherTabId === tab.id || s.originTabId === tab.id));
     if (existing) {
-      await api.windows.update(existing.launcherWindowId, { focused: true });
-      return { mode: 'window' };
+      // It can already be closed, with its cleanup still to run: open a new one.
+      const shown = await api.windows.update(existing.launcherWindowId, { focused: true }).then(() => true, () => false);
+      if (shown) return { mode: 'window' };
     }
     if (search.isSearchPage(tab.url)) return { mode: 'none' }; // Stale search window.
 
@@ -166,12 +172,13 @@ export function createSearchLauncher(api, search, {
       try {
         // Injected at once, not at document idle, so Search opens over a page
         // that is still loading. 'unfocused' mounts nothing and opens the window.
-        const [injection] = await api.scripting.executeScript({
+        // A page too busy to run it in time gets the window, and mounts nothing later.
+        const [injection] = await withTimeout(api.scripting.executeScript({
           target: { tabId: tab.id },
           func: overlay,
-          args: [token, session.id, searchUrl, extensionOrigin, { requireFocus }],
+          args: [token, session.id, searchUrl, extensionOrigin, { requireFocus, deadline: now() + MOUNT_MS }],
           injectImmediately: true,
-        });
+        }), MOUNT_MS + MOUNT_REPLY_MS);
         if (injection?.result !== 'mounted') throw new Error('Overlay did not mount.');
         if (injection.documentId) {
           session.originDocumentId = injection.documentId;
@@ -181,7 +188,7 @@ export function createSearchLauncher(api, search, {
         return { mode: 'overlay' };
       } catch {
         await save({});
-        await closeOverlay(session);
+        closeOverlay(session); // Not awaited: a frozen page would only delay the window.
       }
     }
     return openWindow(tab, base);
@@ -502,7 +509,7 @@ export function createSearchLauncher(api, search, {
       const [injection] = await withTimeout(api.scripting.executeScript({
         target: { tabId: tab.id },
         func: overlay,
-        args: [token, session.id, searchUrl, extensionOrigin],
+        args: [token, session.id, searchUrl, extensionOrigin, { deadline: now() + READY_MS }],
       }), READY_MS, schedule);
       if (injection?.result !== 'mounted') throw new Error('Overlay did not mount.');
       if (injection.documentId) {

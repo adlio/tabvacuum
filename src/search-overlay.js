@@ -6,9 +6,11 @@
 // world's closure and is posted only to the iframe, restricted to the extension
 // origin. The iframe talks to the background directly; this script never
 // relays data. It can only dismiss its own overlay.
-export function mountSearchOverlay(token, sessionId, frameUrl, extensionOrigin, { requireFocus = false } = {}) {
+export function mountSearchOverlay(token, sessionId, frameUrl, extensionOrigin, { requireFocus = false, deadline = Infinity } = {}) {
   const api = globalThis.browser ?? globalThis.chrome;
   if (window.top !== window) return 'refused';
+  // The page was frozen until now, and the background has stopped waiting.
+  if (Date.now() > deadline) return 'late';
   // Keyboard focus is in the browser's own UI (address bar, find bar). A page
   // can't take it from there, so mount nothing and let the background open
   // the Search window instead (R11). Chromium reports the page unfocused

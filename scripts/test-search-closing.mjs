@@ -360,7 +360,7 @@ async function mainFlow({ a, t, f, state, press, settle, moveTo, toResults, dism
   check(await a.multiSelected() === nativeBefore && (await a.removed()).length === 0, 'closing: select-mode Ctrl+A leaves native tab multi-selection unchanged and closes nothing');
 
   await a.addTab('origin', main.echo);
-  s = await settle(s => s.rows.length === 6, 8000);
+  s = await settle(s => s.rows.length === 6 && s.rows.some(r => r.url === main.echo), 8000);
   const echo = s.rows.find(r => r.url === main.echo);
   check(echo && !echo.checked && s.checked === 5 && s.status === '5 of 6 selected' && inMode(s, 'select'), 'closing: matching tab arriving after select-all is listed unchecked',
     { echo, checked: s.checked, status: s.status });
@@ -547,7 +547,7 @@ async function jxPattern({ a, t, f, state, press, settle, dismiss, name, urlsOf 
   check(s.rows.length === 0 && s.focus === 'results' && inMode(s, 'tabs') && (await a.uiCount()).overlays === 1 && (await a.removed()).length === 7,
     'j/x: X, Delete and Backspace close the highlight; with zero results the tab menu keeps mode and focus', brief(s));
   await a.addTab('origin', f.jx[7]);
-  s = await settle(s => s.rows.length === 1, 8000);
+  s = await settle(s => s.rows.length === 1 && s.rows.some(r => r.url === f.jx[7]), 8000);
   s = await press(['j']);
   s = await press(['k']);
   check(s.rows[0]?.url === f.jx[7] && s.highlight === 0 && s.focus === 'results' && inMode(s, 'tabs'), 'j/x: a tab arriving into the empty tab menu is highlighted and navigable', brief(s));
@@ -637,7 +637,8 @@ async function rowCloseAndBatch({ a, t, f, state, press, settle, moveTo, dismiss
   s = await press(['a']);
   check(s.checked === 1 && s.status === '1 of 1 selected', 'batch: A checks the one listed tab', brief(s));
   await a.addTab('origin', late[0]);
-  s = await settle(s => s.rows.length === 2, 8000);
+  // A new tab is listed before it has its address.
+  s = await settle(s => s.rows.length === 2 && s.rows.some(r => r.url === late[0]), 8000);
   check(s.rows.find(r => r.url === late[0])?.checked === false && s.status === '1 of 2 selected', 'batch: arrival after A is unchecked', brief(s));
   await press(['Delete']);
   await closed('batch: Delete closes the checked snapshot only; the arrival stays, unchecked', survivor,
@@ -647,7 +648,7 @@ async function rowCloseAndBatch({ a, t, f, state, press, settle, moveTo, dismiss
   await closed('batch: A then X closes all listed; zero results keep select mode and list focus', late[0],
     s => s.rows.length === 0 && s.status === '0 of 0 selected' && inMode(s, 'select') && s.focus === 'results');
   await a.addTab('origin', late[1]);
-  s = await settle(s => s.rows.length === 1, 8000);
+  s = await settle(s => s.rows.length === 1 && s.rows.some(r => r.url === late[1]), 8000);
   const arrived = s;
   s = await press(['space']);
   check(!arrived.rows[0].checked && arrived.highlight === 0 && s.checked === 1 && inMode(s, 'select'), 'batch: arrival into empty select mode is unchecked, highlighted and toggleable', brief(s));

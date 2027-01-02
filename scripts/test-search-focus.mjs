@@ -50,6 +50,9 @@ const PAGES = {
     const t = setInterval(() => i.focus(), 50); setTimeout(() => clearInterval(t), 15000);
     window.addEventListener('blur', () => setTimeout(() => { window.focus(); i.focus(); }, 0)); ${COUNT}</script>`,
 };
+// Freezes the page as a runaway script does, after this call has returned.
+const FREEZE_MS = 5000;
+const FREEZE = `(() => { setTimeout(() => { const end = Date.now() + ${FREEZE_MS}; while (Date.now() < end); document.documentElement.dataset.thawed = 1; }, 50); return 1; })()`;
 const server = createServer((req, res) => {
   const [route, query = ''] = req.url.split('?');
   const name = route.slice(1);
@@ -686,6 +689,15 @@ async function chromiumAdapter() {
         await sleep(400);
       });
       await scenario('about:blank (protected page)', 'window', async () => { await go('about:blank'); await focusPage(); });
+      // A page that answers nothing must not stop Search, here or in any other tab: it
+      // opens as a window, and no overlay turns up once the page recovers. Chromium only:
+      // Firefox itself holds the shortcut back until the page has answered the key.
+      await scenario('page frozen by a script', 'window', async () => { await plain(); await inPage(FREEZE); await sleep(200); },
+        { opens: 2, after: async result => {
+          await until(() => inPage('document.documentElement.dataset.thawed === "1"'), 'page recovered', FREEZE_MS + 10000);
+          await sleep(500);
+          if ((await adapter.seen()).overlay) { result.ok = false; result.record.lateOverlay = true; }
+        } });
       await scenario('reopen over an open overlay', 'overlay', async () => {
         await plain();
         const first = await open('reopen first open', 'overlay');

@@ -1104,7 +1104,14 @@ try {
         // Chromium grants an optional permission the user granted before without asking again.
         if (decision === 'allow' && await closing.sources.permitted()) return { shown: false, regranted: true, method: `no dialog: granted silently; screenshot bookmark-prompt-${promptShots}.png` };
         nativeKeys(env, decision === 'allow' ? ['Tab'] : ['Escape']);
-        if (decision === 'allow') { await sleep(200); nativeKeys(env, ['Return']); }
+        if (decision === 'allow') {
+          // Chrome ignores Enter while the prompt is new, which on a busy machine can outlast the wait above.
+          for (let press = 0; press < 3; press++) {
+            await sleep(200);
+            nativeKeys(env, ['Return']);
+            if (await until(closing.sources.permitted, 'access allowed', 2000).catch(() => false)) break;
+          }
+        }
         await sleep(1000);
         return { shown: true, method: `native X keys to the browser's own dialog; screenshot bookmark-prompt-${promptShots}.png` };
       },

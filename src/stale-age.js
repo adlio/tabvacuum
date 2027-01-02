@@ -15,10 +15,11 @@
 // never URLs, hashes, titles, tab/window IDs or private-window activity.
 
 export const JOURNAL_VERSION = 1;
-// Observed native restore shifts were up to ~8 ms, and two live timestamps were
-// ~3.7 ms apart, so a tolerant match can absorb drift but can also match a
-// neighbour. That is acceptable here because a match only makes a tab younger.
-export const ANCHOR_DRIFT_MS = 10;
+// A restart shifts native values, by up to ~16 ms seen on a busy machine, and a
+// shift beyond this loses the correction. Two live timestamps were ~3.7 ms apart,
+// so a tolerant match can also match a neighbour. That is acceptable here
+// because a match only makes a tab younger.
+export const ANCHOR_DRIFT_MS = 50;
 export const MAX_JOURNAL_ENTRIES = 10_000;
 
 const isTime = t => Number.isFinite(t) && t > 0;
