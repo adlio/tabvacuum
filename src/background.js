@@ -331,10 +331,10 @@ async function enrichTabsWithHistory(tabs, criteria, now) {
               browser.history.getVisits({ url }),
               Math.min(HISTORY_SORT_ITEM_TIMEOUT_MS, left),
             );
-            visitCount = Array.isArray(visits) ? visits.length : 0;
-            lastVisitTime = visitCount
-              ? visits.reduce((latest, visit) => Math.max(latest, visit?.visitTime || 0), 0)
-              : 0;
+            // visitCount above leaves reloads out, but Chrome lists them as visits.
+            const list = Array.isArray(visits) ? visits : [];
+            visitCount = list.filter(visit => visit?.transition !== 'reload').length;
+            lastVisitTime = list.reduce((latest, visit) => Math.max(latest, visit?.visitTime || 0), 0);
           }
           const frecency = criteria === 'frecency' ? computeFrecency(visitCount, lastVisitTime, now) : 0;
           stats.set(url, { visitCount, frecency });
@@ -367,11 +367,16 @@ async function sortTabs(criteria, direction) {
 
   const { moves, groups, message } = planSort(tabs, criteria, direction);
 
+  if (groups.length && typeof browser.tabGroups?.move === 'function') {
+    await moveWithGroups(moves, groups);
+    return { message };
+  }
+
   for (const move of moves) {
     await browser.tabs.move(move.tabId, { index: move.index });
   }
 
-  // Re-assert tab group membership so moves across indices never split a group.
+  // Chrome without tab group access: re-assert membership so moves never split a group.
   if (groups.length && typeof browser.tabs?.group === 'function') {
     for (const g of groups) {
       try {
@@ -381,6 +386,19 @@ async function sortTabs(criteria, direction) {
   }
 
   return { message };
+}
+
+// Moves each group as a whole before ordering the tabs inside it. Moved one by one,
+// a tab leaves its group or joins another one: Firefox adds a tab to any group it
+// lands next to, and a group that empties is gone for good (R3.2).
+async function moveWithGroups(moves, groups) {
+  const groupByFirstTab = new Map(groups.map(g => [g.tabIds[0], g.groupId]));
+  const grouped = new Set(groups.flatMap(g => g.tabIds));
+  for (const { tabId, index } of moves) {
+    if (groupByFirstTab.has(tabId)) await browser.tabGroups.move(groupByFirstTab.get(tabId), { index });
+    const [moved] = [await browser.tabs.move(tabId, { index })].flat();
+    if (!grouped.has(tabId) && moved?.groupId >= 0) await browser.tabs.ungroup(tabId);
+  }
 }
 
 // Puts loose tabs into the browser's own groups, one per site (R17). Chrome asks

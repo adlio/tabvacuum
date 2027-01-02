@@ -36,6 +36,7 @@ into web pages, so each exported function must be self-contained.
 
 - `tabs.query({})` returns tabs from every window, private ones included. Filter by window and privacy mode.
 - Pinned tabs can't be moved after unpinned tabs. Leave them out of sorts and moves.
+- Firefox adds a tab to any group it is moved next to, and a group that empties is gone. Move whole groups with `tabGroups.move`.
 - Never close the last tab in a window.
 - Before closing tabs for the user, call the undo service's `begin()`, and its `commit()` with the tabs that closed.
 - `history.search({ text: url })` matches text, newest first, and can omit the page itself. Use `history.getVisits({ url })` for one URL's visits.

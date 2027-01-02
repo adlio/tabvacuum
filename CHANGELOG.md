@@ -10,6 +10,15 @@ and the auto-generated GitHub release notes for each tag.
 
 ## [Unreleased]
 
+## [0.13.1] - 2027-01-02
+
+### Fixed
+- **Sorting in Firefox keeps your tab groups.** Sorting a window with tab groups could
+  put tabs into the wrong group or make a group disappear. Each group now moves as a
+  whole, and its tabs are sorted inside it ([#50]).
+- In Chrome, **Most visited** and **Frequent & recent** no longer count reloads of some
+  pages as visits, which ranked those pages too high ([#50]).
+
 ## [0.13.0] - 2026-12-31
 
 ### Added
@@ -392,7 +401,8 @@ and the auto-generated GitHub release notes for each tag.
   sort-tabs actions; frecency sort; ES-module background script; and the
   packaging scripts for Firefox and Chrome builds.
 
-[Unreleased]: https://github.com/adlio/tabvacuum/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/adlio/tabvacuum/compare/v0.13.1...HEAD
+[0.13.1]: https://github.com/adlio/tabvacuum/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/adlio/tabvacuum/compare/v0.12.1...v0.13.0
 [0.12.1]: https://github.com/adlio/tabvacuum/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/adlio/tabvacuum/compare/v0.11.2...v0.12.0
@@ -417,6 +427,7 @@ and the auto-generated GitHub release notes for each tag.
 [0.2.0]: https://github.com/adlio/tabvacuum/releases/tag/v0.2.0
 [#47]: https://github.com/adlio/tabvacuum/pull/47
 [#48]: https://github.com/adlio/tabvacuum/pull/48
+[#50]: https://github.com/adlio/tabvacuum/pull/50
 [#44]: https://github.com/adlio/tabvacuum/pull/44
 [#43]: https://github.com/adlio/tabvacuum/pull/43
 [#41]: https://github.com/adlio/tabvacuum/pull/41

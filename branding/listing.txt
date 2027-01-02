@@ -58,6 +58,9 @@ To change a shortcut, open Chrome's Extensions page and choose Keyboard shortcut
 Support link (both stores)
 https://github.com/adlio/tabvacuum/issues
 
+Release notes (0.13.1)
+Sorting in Firefox now keeps your tab groups. Before, sorting a window with tab groups could put tabs into the wrong group or make a group disappear. In Chrome, Most visited and Frequent & recent no longer count reloads of some pages as visits. No new permissions.
+
 Release notes (0.13.0)
 Group tabs by site puts the current window's loose tabs into named tab groups, one for each site. Choose it in the toolbar menu or the right-click menu. Subdomains count as separate sites, and www. is ignored. Pinned tabs, tabs already in a group and sites with a single tab stay as they are, but a tab joins a group already named after its site. Chrome asks for tab group access the first time; Firefox needs version 139 or later. A new sort, Site, then title, keeps each site's tabs together in title order, and can be your Default sort order. In Chrome's right-click menu, Review Stale Tabs and Close Blank Tabs are now under Clean Up Tabs. No new permissions.
 

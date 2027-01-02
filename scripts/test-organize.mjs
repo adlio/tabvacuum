@@ -50,11 +50,13 @@ try {
   await session(dist, async () => {
     console.log(`INFO ${BROWSER} ${B.version}`);
     await visitSort();
+    await reloadSort();
     await siteSort();
     await openHistoryPage();
     await mergeGroups({ allowed: BROWSER === 'firefox' });
     await undoClose();
     await undoGroup();
+    await sortGroups();
     if (BROWSER === 'firefox') await groupBySite();
   });
   if (BROWSER === 'chromium') {
@@ -68,6 +70,7 @@ try {
     await session(granted, async () => {
       await mergeGroups({ allowed: true });
       await undoGroup();
+      await sortGroups();
       await groupBySite();
     });
   }
@@ -113,6 +116,34 @@ async function visitSort() {
   }
 }
 
+// Chrome lists reloads as visits but leaves them out of visitCount. A homepage that
+// newer pages push out of the text search must not gain from its reloads.
+async function reloadSort() {
+  const { port } = server.address();
+  const reloaded = `http://reloaded.localhost:${port}/`;
+  const visited = `http://visited.localhost:${port}/`;
+  await B.visit([visited, reloaded, visited, reloaded, visited, `${base}/between`, visited]);
+  const ids = await B.observer(`const loaded = async id => {
+      for (let i = 0; i < 100; i++) {
+        const t = await api.tabs.get(id);
+        if (t.status === 'complete' && t.url.startsWith('http')) return;
+        await new Promise(r => setTimeout(r, 50));
+      }
+      throw new Error('Tab did not load.');
+    };
+    const ids = [];
+    for (const url of args) { const { id } = await api.tabs.create({ url, active: false }); await loaded(id); ids.push(id); }
+    for (let i = 0; i < 8; i++) { await api.tabs.reload(ids[0]); await new Promise(r => setTimeout(r, 150)); await loaded(ids[0]); }
+    return ids;`, [reloaded, visited]);
+  await B.visit(Array.from({ length: 7 }, (_, i) => `${reloaded}newer-${i}`));
+  const visits = await B.observer('return (await api.history.getVisits({ url: args })).map(v => v.transition);', reloaded);
+  console.log(`INFO ${visits.length} visits listed for the reloaded page, ${visits.filter(t => t === 'reload').length} of them reloads`);
+  const reply = await B.send({ command: 'sortTabs', criteria: 'visitCount', direction: 'desc' });
+  const order = (await B.observer('return (await api.tabs.query({ currentWindow: true })).sort((a, b) => a.index - b.index).map(t => t.id);')).filter(id => ids.includes(id));
+  check(order[0] === ids[1], 'visitCount: reloads do not count as visits', { reply, order, ids });
+  await B.observer('await api.tabs.remove(args);', ids);
+}
+
 // Sites sort by domain, then subdomain, with tabs in title order. *.localhost
 // reaches the test server without DNS.
 async function siteSort() {
@@ -136,6 +167,54 @@ async function siteSort() {
     check(JSON.stringify(order) === JSON.stringify(expected), `site ${direction}: sites stay together in title order`, { reply, order });
     const web = all.map(url => url.startsWith('http'));
     check(web.includes(false) && web.lastIndexOf(true) < web.indexOf(false), `site ${direction}: extension pages sort last`, all);
+  }
+}
+
+// Sorting reorders groups and the tabs inside them, but no tab may change group.
+// Firefox adds a tab to a group it is moved next to.
+async function sortGroups() {
+  if (!await B.observer('return Boolean(api.tabs.group);')) return;
+  const layouts = [
+    ['n:1', 'd:2', 'n:1', 'd:2', 'm:3', 'm:3', 's:'],
+    ['z:', 'c:1', 'x:1', 'a:', 'y:2', 'b:', 'w:3', 'e:3', 'f:3', 'd:'],
+    ['k:1', 'j:2', 'i:', 'h:3', 'g:', 'f:3'],
+  ];
+  const { port } = server.address();
+  for (const [n, layout] of layouts.entries()) {
+    const made = await B.observer(`const pinned = (await api.tabs.query({ currentWindow: true })).filter(t => t.pinned).length;
+      const tabs = []; const groups = {};
+      for (const [i, { url, key }] of args.entries()) {
+        const { id } = await api.tabs.create({ url, active: false, index: pinned + i });
+        tabs.push({ id, key });
+      }
+      for (const key of new Set(tabs.map(t => t.key).filter(Boolean))) {
+        groups[key] = await api.tabs.group({ tabIds: tabs.filter(t => t.key === key).map(t => t.id) });
+      }
+      for (let i = 0; i < 100; i++) {
+        const all = await api.tabs.query({});
+        if (tabs.every(({ id }) => all.some(t => t.id === id && t.status === 'complete' && t.url.startsWith('http')))) break;
+        await new Promise(r => setTimeout(r, 50));
+      }
+      return tabs.map(t => ({ id: t.id, groupId: t.key ? groups[t.key] : -1 }));`,
+    layout.map((entry, i) => { const [name, key] = entry.split(':'); return { url: `http://${name}.localhost:${port}/sorted/${i}`, key }; }));
+    const groupOf = new Map(made.map(t => [t.id, t.groupId]));
+    const name = new Map(made.map((t, i) => [t.id, layout[i][0] + i]));
+    for (const direction of ['asc', 'desc']) {
+      const reply = await B.send({ command: 'sortTabs', criteria: 'url', direction });
+      const now = (await B.observer(`return (await api.tabs.query({ currentWindow: true })).sort((a, b) => a.index - b.index).map(t => ({ id: t.id, groupId: t.groupId }));`))
+        .filter(t => name.has(t.id));
+      const compare = (a, b) => (direction === 'asc' ? 1 : -1) * name.get(a).localeCompare(name.get(b));
+      const units = new Map();
+      for (const { id, groupId } of made) {
+        const key = groupId < 0 ? `tab ${id}` : groupId;
+        units.set(key, [...(units.get(key) ?? []), id].sort(compare));
+      }
+      const expected = [...units.values()].sort((a, b) => compare(a[0], b[0])).flat();
+      check(now.every(t => t.groupId === groupOf.get(t.id)) && JSON.stringify(now.map(t => t.id)) === JSON.stringify(expected),
+        `sort with groups, layout ${n + 1} ${direction}: tabs in order, every tab still in its own group`,
+        { reply, now: now.map(t => [name.get(t.id), t.groupId]), expected: expected.map(id => [name.get(id), groupOf.get(id)]) });
+    }
+    await B.observer('await api.tabs.remove(args);', made.map(t => t.id));
   }
 }
 
