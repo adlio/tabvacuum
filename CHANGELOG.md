@@ -10,6 +10,12 @@ and the auto-generated GitHub release notes for each tag.
 
 ## [Unreleased]
 
+### Fixed
+- **Search opens even when a page is frozen.** In Chrome, one page stuck in a script or showing an
+  alert, kept Search from opening there and in every other tab until it recovered. Search
+  now opens in its own window over such a page.
+- Opening Search right after closing its window no longer fails now and then.
+
 ## [0.13.1] - 2027-01-02
 
 ### Fixed
