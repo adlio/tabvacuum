@@ -590,6 +590,7 @@ describe('bounded history sorting, context isolation, menus, and safe replies', 
   it('history-based sort uses history.search fast path for exact matches and falls back to getVisits when missing or failing', async () => {
     const now = Date.now();
     api.tabs.query.mockResolvedValue([
+      { id: 4, windowId: 1, url: 'https://reloaded.example/', pinned: false },
       { id: 1, windowId: 1, url: 'https://heavy.example/', pinned: false },
       { id: 2, windowId: 1, url: 'https://subpages.example/', pinned: false },
       { id: 3, windowId: 1, url: 'https://search-err.example/', pinned: false },
@@ -608,6 +609,7 @@ describe('bounded history sorting, context isolation, menus, and safe replies', 
     });
     api.history.getVisits.mockImplementation(async ({ url }) => {
       if (url === 'https://subpages.example/') return Array.from({ length: 20 }, (_, i) => ({ visitTime: now - 1000 - i }));
+      if (url === 'https://reloaded.example/') return Array.from({ length: 30 }, (_, i) => ({ visitTime: now - i, transition: i < 29 ? 'reload' : 'link' }));
       if (url === 'https://search-err.example/') return [{ visitTime: now - 2000 }];
       return [];
     });
@@ -616,10 +618,12 @@ describe('bounded history sorting, context isolation, menus, and safe replies', 
     expect(result.error).toBeUndefined();
     // heavy.example was answered directly by history.search without calling getVisits.
     expect(api.history.getVisits.mock.calls.map(([{ url }]) => url)).toEqual([
+      'https://reloaded.example/',
       'https://subpages.example/',
       'https://search-err.example/',
     ]);
-    expect(api.tabs.move.mock.calls.map(([id]) => id)).toEqual([1, 2, 3]);
+    // reloaded.example was visited once and reloaded 29 times: reloads don't count.
+    expect(api.tabs.move.mock.calls.map(([id]) => id)).toEqual([1, 2, 4, 3]);
   });
 
   it('closeDuplicates keeps normal and private tabs separate', async () => {
@@ -681,6 +685,23 @@ describe('bounded history sorting, context isolation, menus, and safe replies', 
     } finally {
       process.off('unhandledRejection', unhandled);
     }
+  });
+
+  it('sorts by moving whole groups, and takes out a loose tab the browser adds to one', async () => {
+    const calls = [];
+    api.tabGroups = { move: vi.fn(async (id, { index }) => { calls.push(['group', id, index]); }) };
+    api.tabs.group = vi.fn();
+    api.tabs.ungroup = vi.fn(async id => { calls.push(['ungroup', id]); });
+    // Firefox answers with an array, and reports tab 3 as added to the group beside it.
+    api.tabs.move.mockImplementation(async (id, { index }) => { calls.push(['tab', id, index]); return [{ id, groupId: 5 }]; });
+    api.tabs.query.mockResolvedValue([
+      { id: 1, windowId: 1, url: 'https://zeta.example/', pinned: false, groupId: 5 },
+      { id: 2, windowId: 1, url: 'https://beta.example/', pinned: false, groupId: 5 },
+      { id: 3, windowId: 1, url: 'https://alpha.example/', pinned: false, groupId: -1 },
+    ]);
+    await send({ command: 'sortTabs', criteria: 'url', direction: 'asc' }).replied;
+    expect(calls).toEqual([['tab', 3, 0], ['ungroup', 3], ['group', 5, 1], ['tab', 2, 1], ['tab', 1, 2]]);
+    expect(api.tabs.group).not.toHaveBeenCalled();
   });
 
   it('preserves tab groups during sortTabs and mergeWindows when tabs.group is available', async () => {

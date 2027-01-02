@@ -71,13 +71,24 @@ three under common country suffixes such as `co.uk`. That approximates the publi
 list without shipping it: a miss only changes which sites are neighbors, never which tabs
 belong to the same site.
 
+## Sorting windows with tab groups (R3.2)
+
+Firefox adds a tab to any group it is moved next to, and a group that empties is gone,
+name and color included. So `background.moveWithGroups()` places each group with
+`tabGroups.move`, orders the tabs inside it, and ungroups a loose tab that the browser
+added to a neighboring group. Chrome without tab group access has no `tabGroups.move`;
+there tabs move one by one and `tabs.group` re-asserts membership, which Chrome's move
+rules make safe. Firefox 138, which has `tabs.group` but not `tabGroups`, also takes that
+path and can still mix groups.
+
 ## Sort-by-Visit-Count Performance Note (R3.1d)
 
-Sorting by visit count or frecency makes one `history.getVisits({ url })` call per
-unique unpinned web URL, with bounded concurrency, a per-URL timeout and a total
-time budget. `history.search` is not used: it matches text and returns the most
-recent pages first, so newer pages under the same address can push the page itself
-out of the results. The lookups happen in `background.js` before calling
+Sorting by visit count or frecency looks up each unique unpinned web URL, with
+bounded concurrency, a per-URL timeout and a total time budget. `history.search`
+comes first, because its `visitCount` avoids loading thousands of visits. It matches
+text and returns the most recent pages first, so newer pages under the same address
+can push the page itself out of the results; then `history.getVisits({ url })` counts
+its visits, leaving out reloads, which Chrome lists there but not in `visitCount`. The lookups happen in `background.js` before calling
 `core.planSort()`, which receives tabs already enriched with `visitCount`.
 
 ## Centered Tab Search (R11)
