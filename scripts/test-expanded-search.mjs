@@ -92,7 +92,11 @@ function tools(a) {
     return { kind, s: await settle(s => s.busy === 'false') };
   }
   async function dismiss() {
-    for (let i = 0; i < 5 && await visible(); i++) { await a.keys(['Escape']); await sleep(300); }
+    for (let i = 0; i < 5 && await visible(); i++) {
+      // Search may close by itself after opening a result; its page is then no longer in front to take the key.
+      try { await a.keys(['Escape']); } catch (error) { if (await visible()) throw error; }
+      await sleep(300);
+    }
     await until(async () => !(await visible()), 'search dismissed', 4000).catch(() => {});
   }
   async function toQuery() {
@@ -236,6 +240,7 @@ async function historyFlow(ctx) {
   const tabsBefore = await a.tabCount();
   await a.keys(['Return']);
   const opened = await until(async () => (await a.activeUrl()) === u.alpha, 'history page opened', 8000).catch(() => false);
+  await until(async () => !(await ctx.visible()), 'search closed', 4000).catch(() => {}); // just after the page opens
   check(opened && await a.exists(originUrl) && await a.tabCount() === tabsBefore + 1 && !(await ctx.visible()),
     'history: Enter opens the history page in a new tab and closes search; origin tab kept', { active: await a.activeUrl(), tabsBefore, after: await a.tabCount() });
 

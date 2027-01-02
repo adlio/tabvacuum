@@ -62,7 +62,11 @@ export function tools(a) {
     return { kind, s: kind ? await settle(s => s.busy === 'false') : null };
   }
   async function dismiss() {
-    for (let i = 0; i < 5 && await visible(); i++) { await a.keys(['Escape']); await sleep(300); }
+    for (let i = 0; i < 5 && await visible(); i++) {
+      // Search may close by itself after opening a result; its page is then no longer in front to take the key.
+      try { await a.keys(['Escape']); } catch (error) { if (await visible()) throw error; }
+      await sleep(300);
+    }
     await until(async () => !(await visible()), 'search dismissed', 4000).catch(() => {});
   }
   async function toQuery() {
@@ -241,6 +245,7 @@ async function bookmarkFlow(ctx) {
   const before = await a.tabCount();
   await a.keys(['Return']);
   const switched = await until(async () => (await a.activeUrl()) === u.open, 'switched to open bookmark', 6000).catch(() => false);
+  await until(async () => !(await ctx.visible()), 'search closed', 4000).catch(() => {}); // just after the page shows
   check(switched && await a.tabCount() === before && !(await ctx.visible()), 'bookmarks: Enter on an open bookmark switches to that tab; no new tab', { active: await a.activeUrl(), before, after: await a.tabCount() });
   // A bookmark that is not open opens in a new tab.
   ({ s } = await open());
@@ -251,6 +256,7 @@ async function bookmarkFlow(ctx) {
   for (let i = 0; i < 6 && s.rows.find(r => r.active)?.url !== u.two; i++) s = await press(['Down'], 150);
   await a.keys(['Return']);
   const opened = await until(async () => (await a.activeUrl()) === u.two, 'bookmark opened', 6000).catch(() => false);
+  await until(async () => !(await ctx.visible()), 'search closed', 4000).catch(() => {}); // just after the page shows
   check(opened, 'bookmarks: Enter on a bookmark opens it in a new tab', await a.activeUrl());
   ctx.created.push(u.two);
   await a.focus(a.originUrl);
