@@ -26,7 +26,7 @@ jobs:
     name: ${{ matrix.suite }} (${{ matrix.browser }}${{ matrix.version == 'oldest' && ', oldest supported' || '' }})
     # Playwright's pinned release supports named Ubuntu versions, not whatever is latest.
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -57,13 +57,12 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - name: Install display tools
-        run: |
-          echo 'Acquire::Retries "3"; Acquire::http::Timeout "20"; Acquire::https::Timeout "20";' | sudo tee /etc/apt/apt.conf.d/80-retries
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb ffmpeg libxtst6 dbus-daemon dbus-x11 python3-pil
+        run: .github/scripts/apt-retry.sh 'sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb ffmpeg libxtst6 dbus-daemon dbus-x11 python3-pil'
       - name: Install the Chromium that Playwright pins
         if: matrix.browser == 'chromium' && matrix.version == 'current'
-        run: npx playwright install --with-deps chromium
+        run: |
+          .github/scripts/apt-retry.sh 'npx playwright install-deps chromium'
+          npx playwright install chromium
       - name: Use the runner's Firefox
         if: matrix.browser == 'firefox' && matrix.version == 'current'
         run: |
@@ -74,10 +73,10 @@ jobs:
       - name: Install the oldest supported Chrome
         if: matrix.browser == 'chromium' && matrix.version == 'oldest'
         run: |
-          npx playwright install-deps chromium
+          .github/scripts/apt-retry.sh 'npx playwright install-deps chromium'
           major=$(jq -r .minimum_chrome_version src/manifest.chrome.json)
-          version=$(curl -fsSL --retry 3 "https://googlechromelabs.github.io/chrome-for-testing/LATEST_RELEASE_$major")
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/chrome.zip" "https://storage.googleapis.com/chrome-for-testing-public/$version/linux64/chrome-linux64.zip"
+          version=$(curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 "https://googlechromelabs.github.io/chrome-for-testing/LATEST_RELEASE_$major")
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 -o "$RUNNER_TEMP/chrome.zip" "https://storage.googleapis.com/chrome-for-testing-public/$version/linux64/chrome-linux64.zip"
           unzip -q "$RUNNER_TEMP/chrome.zip" -d "$RUNNER_TEMP"
           echo "CHROMIUM_BINARY=$RUNNER_TEMP/chrome-linux64/chrome" >> "$GITHUB_ENV"
           "$RUNNER_TEMP/chrome-linux64/chrome" --version
@@ -86,8 +85,10 @@ jobs:
         # geckodriver 0.37 cannot install add-ons in Firefox this old.
         run: |
           version=$(jq -r .browser_specific_settings.gecko.strict_min_version src/manifest.firefox.json)
-          curl -fsSL --retry 3 "https://archive.mozilla.org/pub/firefox/releases/$version/linux-x86_64/en-US/firefox-$version.tar.bz2" | tar -xj -C "$RUNNER_TEMP"
-          curl -fsSL --retry 3 "https://github.com/mozilla/geckodriver/releases/download/v0.36.0/geckodriver-v0.36.0-linux64.tar.gz" | tar -xz -C "$RUNNER_TEMP"
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 "https://archive.mozilla.org/pub/firefox/releases/$version/linux-x86_64/en-US/firefox-$version.tar.bz2" -o "$RUNNER_TEMP/firefox.tar.bz2"
+          tar -xjf "$RUNNER_TEMP/firefox.tar.bz2" -C "$RUNNER_TEMP"
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 "https://github.com/mozilla/geckodriver/releases/download/v0.36.0/geckodriver-v0.36.0-linux64.tar.gz" -o "$RUNNER_TEMP/geckodriver.tar.gz"
+          tar -xzf "$RUNNER_TEMP/geckodriver.tar.gz" -C "$RUNNER_TEMP"
           echo "FIREFOX_BINARY=$RUNNER_TEMP/firefox/firefox" >> "$GITHUB_ENV"
           echo "GECKODRIVER=$RUNNER_TEMP/geckodriver" >> "$GITHUB_ENV"
           "$RUNNER_TEMP/firefox/firefox" --version
